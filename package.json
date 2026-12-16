@@ -12,8 +12,8 @@
   "scripts": {
     "dev": "pnpm env:sync && wrangler dev --test-scheduled",
     "build": "wrangler deploy --dry-run --outdir dist",
-    "typecheck": "wrangler types --check && tsc --noEmit",
-    "types": "wrangler types",
+    "typecheck": "wrangler types --check --env-file .env.example && tsc --noEmit",
+    "types": "wrangler types --env-file .env.example",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

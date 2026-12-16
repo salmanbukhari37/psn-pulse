@@ -1,7 +1,33 @@
 # Deployment
 
-> Status: **not deployed.** Production deployment, D1 creation and secret upload all
-> require owner approval. Everything stays on the Cloudflare **Free plan**.
+> Status: **deployed** (2026-12-16). Since then, every push to `master` that passes CI
+> deploys automatically via GitHub Actions; the owner chose "push = deploy".
+> Everything stays on the Cloudflare **Free plan**. GitHub Actions is free for public repositories.
+
+## Automatic deploys (GitHub Actions)
+
+`.github/workflows/ci.yml` runs the checks on every push and pull request. For a push to `master` only, a `deploy` job then:
+
+1. applies new D1 migrations: `wrangler d1 migrations apply psn-pulse --remote`
+2. runs `wrangler deploy`
+
+Pull requests never deploy. Pull requests from forks never see secrets.
+
+**One-time setup.** GitHub needs exactly two secrets. The PSN and Slack credentials stay in Cloudflare only.
+
+1. **Cloudflare API token:** Cloudflare dashboard → My Profile → API Tokens → Create Token → Create Custom Token.
+   - Permissions: Account · **Workers Scripts** · Edit, and Account · **D1** · Edit.
+   - Account Resources: Include → your account.
+   - Zone resources are not needed (no routes; `workers_dev` is off).
+   - Copy the token. It is shown once.
+2. **Account ID:** Cloudflare dashboard → Workers & Pages → the right-hand panel shows "Account ID".
+3. **GitHub:** repository → Settings → Secrets and variables → Actions → New repository secret. Add:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+
+Never put these values in the code, in an issue, or in chat. To revoke access, delete the token in Cloudflare.
+
+The sections below describe the manual first-time setup, which has already been done.
 
 ## Prerequisites
 

@@ -1,8 +1,13 @@
-name: CI
+name: CI / Deploy
 
+# Every push and pull request runs the checks.
+# A push to `master` that passes the checks deploys to Cloudflare (owner's choice:
+# pushing to master IS the deployment approval). Pull requests never deploy and,
+# for forks, never see secrets.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,5 +30,40 @@ jobs:
       - run: pnpm test
       - run: pnpm test:integration
       - run: pnpm build
-# Deployment is intentionally NOT automated: it requires owner approval (see docs/DEPLOYMENT.md).
-# Live PSN / Slack tests never run in CI: they need personal credentials.
+  # Live PSN / Slack tests never run in CI: they need personal credentials.
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    # Never run two deploys at once; never cancel one halfway through.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      # Only these two GitHub secrets are used. PSN NPSSOs, Slack webhooks and the
+      # token encryption key live ONLY in Cloudflare Workers Secrets and are kept
+      # as-is by `wrangler deploy`; GitHub never sees them.
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - name: Require Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets (see docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply D1 migrations (remote)
+        run: pnpm exec wrangler d1 migrations apply psn-pulse --remote
+      - name: Deploy Worker
+        run: pnpm exec wrangler deploy
