@@ -1,0 +1,19 @@
+# --- Secrets (never commit) ---
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.local/
+*.pem
+*.key
+secrets.json
+
+# --- Build / tooling ---
+node_modules/
+dist/
+.wrangler/
+coverage/
+*.log
+.DS_Store
+Thumbs.db

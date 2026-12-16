@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "psn-pulse",
+  "main": "src/index.ts",
+  "minify": true,
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // One cron trigger for ALL accounts (Free plan: 5 per account). Each
+  // feature's interval is enforced in code, so this is the fastest cadence.
+  "triggers": { "crons": ["*/3 * * * *"] },
+
+  // Non-secret configuration. Accounts are discovered from the PSN_<ID>_* keys.
+  // Secrets are set with `wrangler secret put` — never here:
+  //   PSN_US_NPSSO, SLACK_US_WEBHOOK_URL, PSN_IN_NPSSO, SLACK_IN_WEBHOOK_URL,
+  //   TOKEN_ENCRYPTION_KEY
+  "vars": {
+    "PSN_US_REGION": "US",
+    "PSN_US_LOCALE": "en-US",
+    "PSN_US_CURRENCY": "USD",
+    "PSN_US_ENABLED": "true",
+    "PSN_IN_REGION": "IN",
+    "PSN_IN_LOCALE": "en-IN",
+    "PSN_IN_CURRENCY": "INR",
+    "PSN_IN_ENABLED": "true",
+    "TIMEZONE": "Asia/Karachi",
+    "POLL_INTERVAL_MINUTES": "3",
+    "LOG_LEVEL": "info",
+    "LOCAL_CURRENCY": "PKR",
+    "DEALS_DIGEST_HOUR": "20",
+  },
+
+  // Created 2026-12-16 with owner approval (`wrangler d1 create psn-pulse`, region APAC).
+  // The id is not a secret. D1 on the Free plan has no overage billing.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "psn-pulse",
+      "database_id": "fde1759a-ad56-4883-b49b-b491ea09bd73",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

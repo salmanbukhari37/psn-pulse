@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.wrangler/
+.local/
+coverage/
+pnpm-lock.yaml
+worker-configuration.d.ts
+.env
+.env.*
+.dev.vars
