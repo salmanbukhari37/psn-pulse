@@ -11,7 +11,7 @@ Budget: **$0 / Cloudflare Free plan only**.
 - Multi-account config, migration of the existing `.env`, per-account tests.
 - Feasibility matrix (docs/API_FEASIBILITY.md).
 
-## Phase 1: Core infrastructure
+## Phase 1: Core infrastructure ✅
 
 - D1 repositories over `migrations/0001_initial.sql`: accounts sync from config, `D1TokenStore` with an `auth:<account>` lease (`withLock`), job_state, outbox, history, poll_runs, integration_health.
 - Scheduler: `run:scheduler` lease, due-job selection per account, budgets (≤12 PSN requests per account per tick, ≤10 Slack per tick, ≤50 subrequests and ≤50 D1 queries per invocation), backoff and circuit breaker.
@@ -21,30 +21,30 @@ Budget: **$0 / Cloudflare Free plan only**.
 - Daily retention cleanup.
 - Tests: Workers-runtime integration tests with `@cloudflare/vitest-pool-workers` (local D1); `pnpm poll:once` against local D1.
 
-## Phase 2: Friends and presence (US + IN)
+## Phase 2: Friends and presence (US + IN) ✅
 
 - Friends sync plus cached profiles (`onlineId`).
 - Presence detector: online, offline, playing (baseline first; no false offline).
 - Friend request detector.
 - Live verification: observe a real online transition and a game session on each account, then move features 1–3 and 7 to OPERATIONAL.
 
-## Phase 3: Communication
+## Phase 3: Communication ✅ (built)
 
 - Message detector via `groups` latestMessage (per-thread cursors, own messages ignored, preview toggle).
 - Invitations: stays UNSUPPORTED unless the owner-assisted experiment (a friend sends an invite, we probe message types) reveals a reliable signal.
 
-## Phase 4: Trophies and downloads
+## Phase 4: Trophies and downloads ✅ (trophies built; downloads unsupported)
 
 - Trophy detector (titles diff → earned diff → cached definitions).
 - Download completion: UNSUPPORTED; documentation only.
 
-## Phase 5: Store and news
+## Phase 5: Store and news ✅ (built; wishlist is a manual watch list)
 
 - PS Plus monthly (global fetch, per-account fan-out, conditional GET).
 - Wishlist and price tracking per regional store: investigate persisted queries; fallback to a manual watch list; currency validated per account.
 - Game updates: configurable official feeds per account.
 
-## Phase 6: Production deployment (requires owner approval)
+## Phase 6: Production deployment (requires owner approval) ✅
 
 - Re-verify Free-plan limits. `wrangler d1 create`, migrations `--remote`, secrets per account, deploy.
 - **Verify Sony auth from Cloudflare egress** (first real risk point).

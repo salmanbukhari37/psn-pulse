@@ -28,6 +28,7 @@
     "test:news": "tsx scripts/smoke/news.ts",
     "deals": "tsx scripts/smoke/deals.ts",
     "secrets:push": "tsx scripts/push-secrets.ts",
+    "watch": "tsx scripts/watch.ts",
     "db:migrate:local": "wrangler d1 migrations apply psn-pulse --local",
     "db:migrate:remote": "wrangler d1 migrations apply psn-pulse --remote",
     "release": "pnpm check && pnpm test:integration && wrangler deploy",

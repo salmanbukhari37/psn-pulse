@@ -181,7 +181,7 @@ export function parseDealsResponse(body: unknown): DealsPage {
   return { totalCount: grid.pageInfo.totalCount, deals };
 }
 
-function isRotationMessage(text: string): boolean {
+export function isRotationMessage(text: string): boolean {
   return /whitelist|PersistedQueryNotFound/i.test(text);
 }
 
@@ -247,7 +247,15 @@ const CURRENCY_MARKERS: Record<string, RegExp> = {
  * like the account's currency. Unknown currencies are not guessed (false).
  */
 export function dealsMatchCurrency(deals: readonly Deal[], currency: string): boolean {
+  return deals.every(
+    (d) =>
+      priceMatchesCurrency(d.originalPrice, currency) &&
+      priceMatchesCurrency(d.salePrice, currency),
+  );
+}
+
+/** True when a Store display price ("$39.89", "Rs 2,199") is in the given currency. */
+export function priceMatchesCurrency(display: string, currency: string): boolean {
   const marker = CURRENCY_MARKERS[currency.toUpperCase()];
-  if (!marker) return false;
-  return deals.every((d) => marker.test(d.originalPrice) && marker.test(d.salePrice));
+  return marker ? marker.test(display) : false;
 }

@@ -128,6 +128,13 @@ Incoming webhooks are free and need no Slack paid plan. Volume is about 200 mess
 - **D1 writes:** the presence job's state row costs 1 write per tick per account (~960/day for both). Presence rows are written only on change. Total including the lease is about 3,000 writes/day, 3% of the free limit.
 - **D1 queries per tick:** about 11–13, against a limit of 50 per invocation.
 
+## Phases 3–5 additions
+
+- **PSN per account:** inbox 2 requests per tick (960/day), trophies 1 per 15 min (96/day) plus 2 per title with new trophies. Combined with presence: 3 requests per 3 minutes, about 1 per minute per account, still well under PSNAWP's 1 request / 3 s pacing.
+- **Public sources:** PS Plus feed 4/day per account; watched games 1 request per game per 6 h; game-update feeds 1 per feed per 6 h; FX only when a price drop is sent.
+- **D1 writes:** job bookkeeping is one batched write per account per tick (~960/day each); state rows only on change. Roughly 5,000 writes/day in total, 5% of the free limit.
+- **Per invocation:** measured in tests: idle tick ≤ 20 D1 queries and ≤ 4 requests; the heavy first tick after a deploy 35 / 16. The scheduler defers low-priority jobs past 30 D1 queries / 26 requests (36 / 32 for presence, inbox and auth) and caps Slack sends by what is left, so an invocation stays under 50 of each.
+
 ## Monthly summary
 
 | Resource         | Usage                 | Free limit   | Headroom          |

@@ -17,6 +17,7 @@ const handler: ExportedHandler<Env> = {
             ran: s.ran,
             accounts: s.accounts.map((a) => ({ account: a.accountKey, status: a.status })),
             ...(s.drained ? { drained: s.drained } : {}),
+            ...(s.usage ? { usage: s.usage } : {}),
           });
         },
         (err: unknown) => {
@@ -29,7 +30,7 @@ const handler: ExportedHandler<Env> = {
   fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
-      return Response.json({ service: "psn-pulse", phase: 1, ok: true });
+      return Response.json({ service: "psn-pulse", phase: 5, ok: true });
     }
     return new Response("Not found", { status: 404 });
   },

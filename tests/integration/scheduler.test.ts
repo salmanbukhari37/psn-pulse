@@ -73,7 +73,39 @@ interface FakeOptions {
   /** Mutable presence per friend id, read on every presence request. */
   presence?: Map<string, { online: boolean; titleId?: string; titleName?: string; last?: string }>;
   onlineIds?: Record<string, string>;
+  /** Latest message per conversation, per region (mutable). */
+  groups?: Record<string, FakeGroup[]>;
+  /** Pending friend-request account ids per region (mutable). */
+  requests?: Record<string, string[]>;
+  /** Trophy titles per region and earned trophies per npCommunicationId (mutable). */
+  trophyTitles?: Record<string, FakeTitle[]>;
+  earned?: Record<string, { trophyId: number; earnedDateTime: string; trophyType: string }[]>;
+  /** PlayStation.Blog PS Plus feed body. */
+  psPlusRss?: string;
+  /** Concept prices per store locale (mutable). */
+  prices?: Record<string, { base: string; baseValue: number; sale: string; saleValue: number }>;
+  /** RSS bodies by feed URL. */
+  feeds?: Record<string, string>;
 }
+interface FakeGroup {
+  groupId: string;
+  members: number;
+  name?: string;
+  uid: string;
+  type?: number;
+  body: string;
+  at: number;
+  from: string;
+  fromName: string;
+}
+interface FakeTitle {
+  id: string;
+  name: string;
+  updated: string;
+  earned: number;
+}
+/** The owner's own PSN account ids (what devices/accounts/me returns). */
+const OWN_ID: Record<string, string> = { US: "9000000000000000001", IN: "9000000000000000002" };
 interface Call {
   url: string;
   headers: Headers;
@@ -116,6 +148,32 @@ function fakeNet(opts: FakeOptions = {}) {
           refresh_token_expires_in: 863_999,
           scope: "psn:mobile.v2.core psn:clientapp",
           token_type: "bearer",
+        });
+      }
+      if (url.includes("operationName=metGetPricingDataByConceptId")) {
+        const locale = headers.get("x-psn-store-locale-override") ?? "";
+        const p = opts.prices?.[locale];
+        if (!p) return Response.json({ data: { conceptRetrieve: null } });
+        const conceptId = JSON.parse(new URL(url).searchParams.get("variables") ?? "{}") as {
+          conceptId: string;
+        };
+        return Response.json({
+          data: {
+            conceptRetrieve: {
+              id: conceptId.conceptId,
+              defaultProduct: {
+                id: `PRODUCT-${conceptId.conceptId}`,
+                price: {
+                  basePrice: p.base,
+                  basePriceValue: p.baseValue,
+                  discountedPrice: p.sale,
+                  discountedValue: p.saleValue,
+                  discountText: p.saleValue < p.baseValue ? "-50%" : null,
+                  endTime: "1799481540000",
+                },
+              },
+            },
+          },
         });
       }
       if (url.startsWith("https://web.np.playstation.com/api/graphql/v1/op")) {
@@ -189,6 +247,81 @@ function fakeNet(opts: FakeOptions = {}) {
           });
         }
       }
+      if (url.startsWith("https://m.np.playstation.com/api/") || url.startsWith("https://dms.")) {
+        const country = headers.get("country") ?? "";
+        expect(headers.get("authorization")).toMatch(/^Bearer acc-/);
+        if (url.includes("/devices/accounts/me")) {
+          return Response.json({ accountId: OWN_ID[country], accountDevices: [] });
+        }
+        if (url.includes("/gamingLoungeGroups/v1/members/me/groups?")) {
+          return Response.json({
+            groups: (opts.groups?.[country] ?? []).map((g) => ({
+              groupId: g.groupId,
+              groupType: 0,
+              groupName: { value: g.name ?? "", status: 0 },
+              members: Array.from({ length: g.members }, (_, i) => ({
+                accountId: String(i),
+                onlineId: `m${String(i)}`,
+              })),
+              mainThread: {
+                threadId: g.groupId,
+                latestMessage: {
+                  messageUid: g.uid,
+                  messageType: g.type ?? 1,
+                  body: g.body,
+                  createdTimestamp: String(g.at),
+                  sender: { accountId: g.from, onlineId: g.fromName },
+                },
+              },
+            })),
+          });
+        }
+        if (url.includes("/friends/receivedRequests")) {
+          const ids = opts.requests?.[country] ?? [];
+          return Response.json({ receivedRequests: ids, totalItemCount: ids.length });
+        }
+        if (url.includes("/trophyTitles?")) {
+          return Response.json({
+            trophyTitles: (opts.trophyTitles?.[country] ?? []).map((tt) => ({
+              npServiceName: "trophy2",
+              npCommunicationId: tt.id,
+              trophyTitleName: tt.name,
+              trophyTitlePlatform: "PS5",
+              lastUpdatedDateTime: tt.updated,
+              earnedTrophies: { bronze: tt.earned, silver: 0, gold: 0, platinum: 0 },
+            })),
+          });
+        }
+        const earnedM = /users\/me\/npCommunicationIds\/([^/]+)\/trophyGroups/.exec(url);
+        if (earnedM?.[1]) {
+          return Response.json({
+            trophies: (opts.earned?.[earnedM[1]] ?? []).map((e) => ({
+              ...e,
+              earned: true,
+              trophyHidden: false,
+              trophyRare: 1,
+              trophyEarnedRate: "12.5",
+            })),
+          });
+        }
+        const defM = /trophy\/v1\/npCommunicationIds\/([^/]+)\/trophyGroups/.exec(url);
+        if (defM?.[1]) {
+          return Response.json({
+            trophies: (opts.earned?.[defM[1]] ?? []).map((e) => ({
+              trophyId: e.trophyId,
+              trophyType: e.trophyType,
+              trophyName: `Trophy ${String(e.trophyId)}`,
+              trophyDetail: "Did a thing",
+              trophyGroupId: "default",
+            })),
+          });
+        }
+      }
+      if (url === "https://blog.playstation.com/category/ps-plus/feed/") {
+        return new Response(opts.psPlusRss ?? "<rss><channel></channel></rss>", { status: 200 });
+      }
+      const feed = opts.feeds?.[url];
+      if (feed) return new Response(feed, { status: 200 });
       if (url.startsWith("https://hooks.slack.com/")) return new Response("ok", { status: 200 });
       return Promise.reject(new TypeError(`unexpected request ${url}`));
     },
@@ -201,6 +334,14 @@ function fakeNet(opts: FakeOptions = {}) {
 
 const run = (net: ReturnType<typeof fakeNet>, at: number) =>
   runScheduled({ db: t.d1, env: ENV, http: net.deps, now: () => at });
+
+/**
+ * A tick at 18:30 PKT (before the deals hour): signs in, takes every job's
+ * silent baseline and schedules the digest for 20:00. Real deployments do the
+ * same: the first tick after a deploy is the heavy one.
+ */
+const T_WARM = T_DIGEST - 2 * 3_600_000;
+const warm = (opts: FakeOptions = {}) => run(fakeNet(opts), T_WARM);
 
 const count = (sql: string) => (t.sqlite.prepare(sql).get() as { n: number }).n;
 
@@ -373,6 +514,7 @@ describe("job backoff", () => {
 // ---------------------------------------------------------------- scheduler
 describe("scheduler (end-to-end, mocked network)", () => {
   it("bootstraps both accounts, sends one deals digest per channel with PKR, never crossing", async () => {
+    await warm();
     const net = fakeNet();
     const s = await run(net, T_DIGEST);
     expect(s.ran).toBe(true);
@@ -404,10 +546,18 @@ describe("scheduler (end-to-end, mocked network)", () => {
   });
 
   it("does not send the same digest twice and does no work when nothing is due", async () => {
+    await warm();
     await run(fakeNet(), T_DIGEST);
     const net2 = fakeNet();
     await run(net2, T_DIGEST + 3 * 60_000);
-    expect(net2.calls).toHaveLength(0);
+    // Only the every-tick inbox poll (messages + friend requests) runs; no store,
+    // FX, sign-in or Slack traffic.
+    expect(net2.slack()).toHaveLength(0);
+    expect(
+      net2.calls.filter(
+        (c) => !c.url.includes("/members/me/groups?") && !c.url.includes("/receivedRequests"),
+      ),
+    ).toEqual([]);
   });
 
   it("sends no digest outside the configured hour", async () => {
@@ -425,6 +575,7 @@ describe("scheduler (end-to-end, mocked network)", () => {
   });
 
   it("isolates failures: the India store failing does not stop the US digest", async () => {
+    await warm();
     const net = fakeNet({ storeFails: "en-IN" });
     const s = await run(net, T_DIGEST);
     expect(s.accounts.map((a) => a.status)).toEqual(["ok", "ok"]);
@@ -454,6 +605,7 @@ describe("scheduler (end-to-end, mocked network)", () => {
   });
 
   it("alerts once when every Store query id is rotated, and keeps other jobs running", async () => {
+    await warm();
     const net = fakeNet({ storeRotated: true });
     const s = await run(net, T_DIGEST);
     expect(s.accounts.map((a) => a.status)).toEqual(["ok", "ok"]);
@@ -463,12 +615,20 @@ describe("scheduler (end-to-end, mocked network)", () => {
     expect(count("SELECT COUNT(*) AS n FROM auth_state")).toBe(2);
   });
 
-  it("keeps an idle tick within the free-tier per-invocation D1 query budget", async () => {
+  it("keeps every tick within the free-tier per-invocation limits", async () => {
+    const first = await warm();
+    // The heavy first tick (sign-in + every baseline) stays under 50 of each.
+    expect(first.usage?.d1).toBeLessThanOrEqual(50);
+    expect(first.usage?.fetch).toBeLessThanOrEqual(50);
     await run(fakeNet(), T_DIGEST);
-    const before = t.queries;
-    await run(fakeNet(), T_DIGEST + 3 * 60_000);
-    // Free plan allows 50 queries per invocation; an idle tick with presence polling uses ~11.
-    expect(t.queries - before).toBeLessThanOrEqual(16);
+    const before = { q: t.queries, s: t.statements };
+    const idle = await run(fakeNet(), T_DIGEST + 3 * 60_000);
+    // An idle tick: presence + inbox polling for both accounts.
+    expect(idle.usage?.d1).toBe(t.queries - before.q);
+    expect(t.queries - before.q).toBeLessThanOrEqual(20);
+    // Even if D1 counted every statement inside a batch separately.
+    expect(t.statements - before.s).toBeLessThanOrEqual(30);
+    expect(idle.usage?.fetch).toBeLessThanOrEqual(4);
   });
 });
 
@@ -591,5 +751,239 @@ describe("friends & presence (end-to-end, mocked network)", () => {
     expect(authorizeCalls()).toBe(1);
     for (let i = 1; i <= 5; i++) await run(net, T_MORNING + i * TICK);
     expect(authorizeCalls()).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------- Phase 3-5
+describe("messages, friend requests, trophies, PS Plus, wishlist, game updates (mocked)", () => {
+  const TICK = 3 * 60_000;
+  const FRIEND = "4000000000000000004";
+  const bodyOf = (net: ReturnType<typeof fakeNet>) =>
+    net
+      .slack()
+      .map((p) => p.body)
+      .join("\n");
+  const toUs = (net: ReturnType<typeof fakeNet>) =>
+    net
+      .slack()
+      .filter((p) => p.url === HOOK_US)
+      .map((p) => p.body);
+  const toIn = (net: ReturnType<typeof fakeNet>) =>
+    net
+      .slack()
+      .filter((p) => p.url === HOOK_IN)
+      .map((p) => p.body);
+
+  it("announces a new message once, in its own account's channel, never the owner's own", async () => {
+    const groups: Record<string, FakeGroup[]> = {
+      US: [
+        {
+          groupId: "g1",
+          members: 2,
+          uid: "m1",
+          body: "old message",
+          at: T_WARM - 86_400_000,
+          from: FRIEND,
+          fromName: "PalOne",
+        },
+      ],
+      IN: [],
+    };
+    await warm({ groups }); // baseline: the old message is not announced
+    let net = fakeNet({ groups });
+    await run(net, T_WARM + TICK);
+    expect(net.slack()).toHaveLength(0);
+
+    groups.US = [
+      {
+        groupId: "g1",
+        members: 2,
+        uid: "m2",
+        body: "GG, rematch?",
+        at: T_WARM + TICK + 1000,
+        from: FRIEND,
+        fromName: "PalOne",
+      },
+      {
+        groupId: "g2",
+        members: 4,
+        name: "Squad",
+        uid: "m3",
+        type: 3,
+        body: "",
+        at: T_WARM + TICK + 2000,
+        from: FRIEND,
+        fromName: "PalOne",
+      },
+      {
+        groupId: "g3",
+        members: 2,
+        uid: "m4",
+        body: "my own text",
+        at: T_WARM + TICK + 3000,
+        from: OWN_ID.US ?? "",
+        fromName: "Me",
+      },
+    ];
+    net = fakeNet({ groups });
+    await run(net, T_WARM + 2 * TICK);
+    const us = toUs(net);
+    expect(us).toHaveLength(2);
+    expect(us.join()).toContain("GG, rematch?");
+    expect(us.join()).toContain("PalOne");
+    expect(us.join()).toContain("Squad");
+    expect(us.join()).toContain("📷 Photo");
+    expect(us.join()).not.toContain("my own text");
+    expect(toIn(net)).toHaveLength(0);
+    // Bodies are not kept in the database.
+    expect(JSON.stringify(t.sqlite.prepare("SELECT * FROM message_threads").all())).not.toContain(
+      "GG",
+    );
+
+    net = fakeNet({ groups });
+    await run(net, T_WARM + 3 * TICK);
+    expect(net.slack()).toHaveLength(0);
+  });
+
+  it("announces a new friend request once, with the requester's online id", async () => {
+    const requests: Record<string, string[]> = { US: [], IN: [] };
+    await warm({ requests });
+    requests.IN = [FRIEND];
+    let net = fakeNet({ requests, onlineIds: { [FRIEND]: "NewPal" } });
+    await run(net, T_WARM + TICK);
+    expect(toIn(net)).toHaveLength(1);
+    expect(toIn(net)[0]).toContain("NewPal");
+    expect(toUs(net)).toHaveLength(0);
+    net = fakeNet({ requests });
+    await run(net, T_WARM + 2 * TICK);
+    expect(net.slack()).toHaveLength(0);
+    requests.IN = []; // accepted
+    await run(fakeNet({ requests }), T_WARM + 3 * TICK);
+    expect(count("SELECT COUNT(*) AS n FROM friend_requests WHERE resolved_at IS NOT NULL")).toBe(
+      1,
+    );
+  });
+
+  it("announces only trophies earned after the baseline, with name, type and rarity", async () => {
+    const trophyTitles: Record<string, FakeTitle[]> = {
+      US: [],
+      IN: [{ id: "NPWR1_00", name: "Astro Game", updated: "2026-12-10T10:00:00Z", earned: 3 }],
+    };
+    const earned = {
+      NPWR1_00: [
+        { trophyId: 1, earnedDateTime: "2026-12-09T10:00:00Z", trophyType: "bronze" },
+        { trophyId: 2, earnedDateTime: "2026-12-09T11:00:00Z", trophyType: "bronze" },
+        { trophyId: 3, earnedDateTime: "2026-12-10T10:00:00Z", trophyType: "silver" },
+      ],
+    };
+    await warm({ trophyTitles, earned });
+    // The trophy job may be deferred on the heavy first tick; let it take its baseline.
+    await run(fakeNet({ trophyTitles, earned }), T_WARM + TICK);
+    expect(count("SELECT COUNT(*) AS n FROM trophy_titles")).toBe(1);
+
+    const at = new Date(T_WARM + 10 * 60_000).toISOString();
+    earned.NPWR1_00.push({ trophyId: 4, earnedDateTime: at, trophyType: "gold" });
+    trophyTitles.IN = [{ id: "NPWR1_00", name: "Astro Game", updated: at, earned: 4 }];
+    const net = fakeNet({ trophyTitles, earned });
+    await run(net, T_WARM + 20 * 60_000);
+    const india = toIn(net);
+    expect(india).toHaveLength(1);
+    expect(india[0]).toContain("Trophy 4");
+    expect(india[0]).toContain("Astro Game");
+    expect(india[0]).toContain("Gold");
+    expect(india[0]).toContain("12.5% of players");
+    expect(toUs(net)).toHaveLength(0);
+
+    const again = fakeNet({ trophyTitles, earned });
+    await run(again, T_WARM + 40 * 60_000);
+    expect(again.slack()).toHaveLength(0);
+  });
+
+  it("announces this month's PS Plus games once per account, ignoring old posts", async () => {
+    const pub = (ms: number) => new Date(ms).toUTCString();
+    const psPlusRss = `<rss><channel>
+      <item><title>PlayStation Plus Monthly Games for December: Game A, Game B and Game C</title>
+        <link>https://blog.playstation.com/2026/12/14/ps-plus-december/</link><guid>post-dec</guid>
+        <pubDate>${pub(T_WARM - 2 * 86_400_000)}</pubDate></item>
+      <item><title>PlayStation Plus Monthly Games for November: Old Game</title>
+        <link>https://blog.playstation.com/2026/11/01/ps-plus-november/</link><guid>post-nov</guid>
+        <pubDate>${pub(T_WARM - 40 * 86_400_000)}</pubDate></item>
+    </channel></rss>`;
+    await warm({ psPlusRss });
+    const net = fakeNet({ psPlusRss });
+    await run(net, T_WARM + TICK);
+    const all = [...toUs(net), ...toIn(net)];
+    // The first tick may have sent some already; across both ticks each account gets exactly one.
+    const sent = count(
+      "SELECT COUNT(*) AS n FROM notification_history WHERE event_key LIKE 'psplus_monthly|%'",
+    );
+    expect(sent).toBe(2);
+    expect(all.join()).not.toContain("Old Game");
+    const later = fakeNet({ psPlusRss });
+    await run(later, T_WARM + 7 * 3_600_000);
+    expect(later.slack()).toHaveLength(0);
+  });
+
+  it("alerts a watched game's price drop in that store's currency with PKR, once", async () => {
+    await warm();
+    t.sqlite.exec(
+      "INSERT INTO wishlist_items (account_key, product_id, concept_id, name, source, active, added_at) VALUES ('us', 'UP0102-PPSA30803_00-REREQUIEM0000000', '10015533', 'Resident Evil Requiem', 'manual', 1, 0)",
+    );
+    const prices = {
+      "en-US": { base: "$69.99", baseValue: 6999, sale: "$69.99", saleValue: 6999 },
+    };
+    // Not on sale yet: recorded at the next 6-hourly check, nothing sent.
+    let net = fakeNet({ prices });
+    await run(net, T_WARM + 7 * 3_600_000);
+    expect(count("SELECT COUNT(*) AS n FROM price_history")).toBe(1);
+    expect(
+      count(
+        "SELECT COUNT(*) AS n FROM notification_history WHERE event_key LIKE 'wishlist_discount|%'",
+      ),
+    ).toBe(0);
+
+    prices["en-US"] = { base: "$69.99", baseValue: 6999, sale: "$34.99", saleValue: 3499 };
+    net = fakeNet({ prices });
+    await run(net, T_WARM + 14 * 3_600_000);
+    const us = toUs(net);
+    expect(us).toHaveLength(1);
+    expect(us[0]).toContain("Resident Evil Requiem");
+    expect(us[0]).toContain("$34.99");
+    expect(us[0]).toContain("PKR 9,687"); // 34.99 × 276.84
+    expect(us[0]).toContain("/en-us/concept/10015533");
+    expect(toIn(net)).toHaveLength(0);
+
+    net = fakeNet({ prices });
+    await run(net, T_WARM + 21 * 3_600_000);
+    expect(net.slack().filter((p) => p.body.includes("Price Drop"))).toHaveLength(0);
+  });
+
+  it("announces only game-update posts newer than when the feed was added", async () => {
+    const FEED = "https://example-dev.com/patch-notes/feed/";
+    const added = T_WARM - 3_600_000;
+    t.sqlite.exec("PRAGMA foreign_keys = OFF");
+    await warm();
+    t.sqlite
+      .prepare(
+        "INSERT INTO game_update_sources (account_key, source_id, label, feed_url, enabled, added_at) VALUES ('in', 'src1', 'Astro Game', ?, 1, ?)",
+      )
+      .run(FEED, added);
+    const pub = (ms: number) => new Date(ms).toUTCString();
+    const feeds = {
+      [FEED]: `<rss><channel>
+        <item><title>Patch 1.0.1</title><link>https://example-dev.com/p101</link><guid>p101</guid><pubDate>${pub(added - 86_400_000)}</pubDate></item>
+        <item><title>Patch 1.0.2</title><link>https://example-dev.com/p102</link><guid>p102</guid><pubDate>${pub(added + 60_000)}</pubDate></item>
+        <item><title>Evil</title><link>javascript:alert(1)</link><guid>x</guid><pubDate>${pub(added + 120_000)}</pubDate></item>
+      </channel></rss>`,
+    };
+    const net = fakeNet({ feeds });
+    await run(net, T_WARM + 7 * 3_600_000);
+    const india = toIn(net).join("\n");
+    expect(india).toContain("Patch 1.0.2");
+    expect(india).toContain("https://example-dev.com/p102");
+    expect(india).not.toContain("Patch 1.0.1");
+    expect(india).not.toContain("javascript:");
+    expect(toUs(net)).toHaveLength(0);
+    expect(bodyOf(net)).not.toContain("p101");
   });
 });

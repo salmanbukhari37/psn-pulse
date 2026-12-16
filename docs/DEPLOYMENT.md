@@ -27,6 +27,20 @@ Pull requests never deploy. Pull requests from forks never see secrets.
 
 Never put these values in the code, in an issue, or in chat. To revoke access, delete the token in Cloudflare.
 
+## Watched games and game-update feeds
+
+Price-drop alerts and game-update posts only cover what you add. From your computer (uses your local wrangler login; nothing is sent to chat):
+
+```sh
+pnpm watch list
+pnpm watch add-game --account us https://store.playstation.com/en-us/concept/10015533           # dry run: shows the game and price
+pnpm watch add-game --account us https://store.playstation.com/en-us/concept/10015533 --confirm # writes to the production D1
+pnpm watch add-feed --account in --label "Game name" https://example.com/patch-notes/feed/ --confirm
+pnpm watch remove-game --account us 10015533 --confirm
+```
+
+Use a store link from that account's own region (`en-us` for US, `en-in` for India). Add `--local` to use the local development database.
+
 The sections below describe the manual first-time setup, which has already been done.
 
 ## Prerequisites

@@ -62,10 +62,11 @@ function build(
       },
     });
   }
-  if (opts.link) {
+  const linkUrl = opts.link ? safeLinkUrl(opts.link.url) : null;
+  if (opts.link && linkUrl) {
     blocks.push({
       type: "section",
-      text: { type: "mrkdwn", text: `<${opts.link.url}|${esc(opts.link.text)}>` },
+      text: { type: "mrkdwn", text: `<${linkUrl}|${esc(opts.link.text)}>` },
     });
   }
   if (opts.footer) {
@@ -76,6 +77,14 @@ function build(
     .map((f) => f.value)
     .join(" · ");
   return { text: `[${account.region}] ${emoji} ${title}${summary ? `: ${summary}` : ""}`, blocks };
+}
+
+/**
+ * Links can come from third-party feeds: only plain https URLs without Slack
+ * link syntax characters are rendered.
+ */
+export function safeLinkUrl(url: string): string | null {
+  return /^https:\/\/[^\s<>|"]+$/.test(url) ? url : null;
 }
 
 export interface FormatContext {
@@ -111,29 +120,54 @@ export const formatters = {
       { label: "Platform", value: platformName(e.platform) },
     ]),
 
-  message: (c: FormatContext, e: { from: string; body?: string; showPreview: boolean }) =>
+  message: (
+    c: FormatContext,
+    e: { from: string; body?: string | null; group?: string | null; showPreview: boolean },
+  ) =>
     build(c.account, "💬", "New PlayStation Message", [
       { label: "From", value: e.from },
+      { label: "Chat", value: e.group },
       {
         label: "Message",
-        value: e.showPreview && e.body ? truncate(e.body, 300) : "(preview hidden)",
+        value: e.showPreview
+          ? e.body
+            ? truncate(e.body, 300)
+            : "(new message)"
+          : "(preview hidden)",
       },
     ]),
 
   friendRequest: (c: FormatContext, e: { from: string }) =>
     build(c.account, "🤝", "New Friend Request", [{ label: "From", value: e.from }]),
 
-  trophy: (c: FormatContext, e: { game: string; trophy: string; type: string; rarity?: string }) =>
-    build(c.account, "🏆", "New Trophy Unlocked", [
+  trophy: (
+    c: FormatContext,
+    e: {
+      game: string;
+      trophy: string;
+      type: string;
+      detail?: string | null;
+      rarity?: string | undefined;
+    },
+  ) =>
+    build(c.account, TROPHY_EMOJI[e.type.toLowerCase()] ?? "🏆", "New Trophy Unlocked", [
       { label: "Game", value: e.game },
       { label: "Trophy", value: e.trophy },
       { label: "Type", value: capitalize(e.type) },
+      { label: "Description", value: e.detail ? truncate(e.detail, 200) : undefined },
       { label: "Rarity", value: e.rarity },
     ]),
 
   wishlistDiscount: (
     c: FormatContext,
-    e: { game: string; original: Price; current: Price; url?: string; endsAt?: Date },
+    e: {
+      game: string;
+      original: Price;
+      current: Price;
+      url?: string;
+      endsAt?: Date | undefined;
+      localApprox?: string | null | undefined;
+    },
   ) => {
     const pct = discountPercent(e.original, e.current);
     return build(
@@ -145,6 +179,7 @@ export const formatters = {
         { label: "Original price", value: formatPrice(e.original, c.account.locale) },
         { label: "Current price", value: formatPrice(e.current, c.account.locale) },
         { label: "Discount", value: pct !== null ? `${pct}%` : undefined },
+        { label: "Approx.", value: e.localApprox },
         {
           label: "Ends",
           value: e.endsAt ? formatInTimeZone(e.endsAt, c.timeZone, true) : undefined,
@@ -191,7 +226,7 @@ export const formatters = {
         { label: "Update", value: e.headline },
         { label: "Version", value: e.version },
       ],
-      { link: { url: e.url, text: "Official patch notes" } },
+      { link: { url: e.url, text: "Read the update" } },
     ),
 
   /** Digest of current Store deals for the account's own regional store. */
@@ -284,6 +319,16 @@ export const formatters = {
     } satisfies SlackMessage;
   },
 
+  storeSourceBroken: (c: FormatContext, e: { what: string; reason: string }) =>
+    build(c.account, "🛠️", `${e.what} Paused`, [
+      { label: "Reason", value: e.reason },
+      {
+        label: "Action",
+        value:
+          "Sony changed a Store query id; this feature waits for a code update. Other notifications keep working.",
+      },
+    ]),
+
   dealsSourceBroken: (c: FormatContext, e: { reason: string }) =>
     build(c.account, "🛠️", "Store Deals Paused", [
       { label: "Reason", value: e.reason },
@@ -311,6 +356,13 @@ export const formatters = {
 
 /** Keeps the digest well under Slack's 50-block limit and readable on a phone. */
 export const MAX_DIGEST_DEALS = 10;
+
+const TROPHY_EMOJI: Record<string, string> = {
+  platinum: "💎",
+  gold: "🥇",
+  silver: "🥈",
+  bronze: "🥉",
+};
 
 function truncate(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;

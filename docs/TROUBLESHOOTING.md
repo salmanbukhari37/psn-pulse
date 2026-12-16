@@ -48,6 +48,17 @@ Sony rejected every known Store query id (`StoreQueryRotatedError`). PSN notific
 
 The alert is sent once per set of rejected ids, so a new id that later breaks alerts again.
 
+## "Wishlist Price Alerts Paused" in Slack
+
+Sony rotated the Store price query id (`CONCEPT_PRICE_HASH` in `src/integrations/store/concept-price.ts`). Find the current `metGetPricingDataByConceptId` hash in the browser DevTools Network tab on any store.playstation.com game page, update the constant, and push. Other notifications keep working.
+
+## A message, trophy or request did not arrive
+
+- The first run of each detector after a deploy is a silent baseline: only things that happen after it are posted.
+- Messages: one notification per conversation per 3 minutes (its newest message); your own messages are skipped.
+- Trophies are checked every 15 minutes and appear on PSN only after the console syncs.
+- `job_state` and `poll_runs` in D1 show each job's last success and errors (`wrangler d1 execute psn-pulse --remote --command "SELECT * FROM job_state"`).
+
 ## A job keeps failing
 
 `job_state.last_error` holds the redacted reason. Failed jobs back off exponentially (capped at 6 h); after 5 consecutive failures the circuit opens until the next scheduled retry. One account's failures never block the other account.

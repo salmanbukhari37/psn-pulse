@@ -12,9 +12,11 @@ import {
   isDue,
   jobId,
   loadJobs,
+  jobFailureStatement,
+  jobSuccessStatement,
+  pollRunStatement,
   recordJobFailure,
   recordJobSuccess,
-  recordPollRun,
 } from "../db/jobs";
 import { acquireLease, releaseLease } from "../db/lease";
 import { drainOutbox, type DrainResult } from "../db/outbox";
@@ -23,6 +25,7 @@ import { purgeExpired } from "../db/retention";
 import { SlackRouter } from "../notifications/router";
 import { importKey } from "../security/crypto";
 import { registerSecret } from "../security/redact";
+import { countD1, countFetch, type Usage } from "../utils/budget";
 import { defaultHttpDeps, type HttpDeps } from "../utils/http";
 import { silentLogger, type Logger } from "../utils/logger";
 import { runForAccounts, type AccountRunResult } from "./account-runner";
@@ -37,8 +40,43 @@ import { dealsJob } from "./jobs/deals";
 
 export const SCHEDULER_LEASE_MS = 4 * 60_000;
 export const MAX_SENDS_PER_RUN = 8;
+
+/**
+ * Workers Free allows 50 subrequests and 50 D1 queries per invocation. A job
+ * may use up to ~12 of either, and the Slack drain needs headroom, so jobs
+ * stop starting past these marks. Time-sensitive jobs get a little more room.
+ */
+const FREE_LIMIT = 50;
+const SOFT_MARK = { d1: 30, fetch: 26 };
+const CRITICAL_MARK = { d1: 36, fetch: 32 };
+const CRITICAL_JOBS = new Set(["auth", "presence", "inbox"]);
+
+function withinBudget(u: Usage, critical: boolean): boolean {
+  const mark = critical ? CRITICAL_MARK : SOFT_MARK;
+  return u.d1 <= mark.d1 && u.fetch <= mark.fetch;
+}
+
+/** Each send is one webhook call and one D1 write; keep 4 D1 queries spare for claim/release. */
+export function sendsWithinBudget(u: Usage): number {
+  return Math.max(0, Math.min(MAX_SENDS_PER_RUN, FREE_LIMIT - 2 - u.fetch, FREE_LIMIT - 4 - u.d1));
+}
 /** Order matters: auth first, friends (names) before presence. */
-export const ACCOUNT_JOBS: readonly JobDefinition[] = [authJob, friendsJob, presenceJob, dealsJob];
+import { inboxJob } from "./jobs/inbox";
+import { gameUpdatesJob, psPlusJob } from "./jobs/news";
+import { trophiesJob } from "./jobs/trophies";
+import { wishlistJob } from "./jobs/wishlist";
+
+export const ACCOUNT_JOBS: readonly JobDefinition[] = [
+  authJob,
+  friendsJob,
+  presenceJob,
+  inboxJob,
+  trophiesJob,
+  dealsJob,
+  psPlusJob,
+  wishlistJob,
+  gameUpdatesJob,
+];
 const RETENTION_JOB = "retention";
 const DAY = 86_400_000;
 
@@ -52,7 +90,7 @@ export interface SchedulerDeps {
 
 export interface JobReport {
   job: string;
-  status: "ok" | "failed" | "not_due" | "no_session";
+  status: "ok" | "failed" | "not_due" | "no_session" | "deferred";
   events?: number;
 }
 
@@ -61,12 +99,16 @@ export interface SchedulerSummary {
   accounts: AccountRunResult<JobReport[]>[];
   drained?: DrainResult;
   purged?: number;
+  /** D1 queries and outbound requests this invocation used (Free limit: 50 each). */
+  usage?: Usage;
 }
 
 export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummary> {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? silentLogger;
-  const http = deps.http ?? defaultHttpDeps();
+  const usage: Usage = { d1: 0, fetch: 0 };
+  const http = countFetch(deps.http ?? defaultHttpDeps(), usage);
+  const db = countD1(deps.db, usage);
   const cfg: Config = loadConfig(deps.env);
   for (const a of cfg.accounts) {
     registerSecret(a.npsso);
@@ -75,13 +117,13 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
   registerSecret(cfg.TOKEN_ENCRYPTION_KEY);
 
   const holder = crypto.randomUUID();
-  if (!(await acquireLease(deps.db, "run:scheduler", holder, SCHEDULER_LEASE_MS, now()))) {
+  if (!(await acquireLease(db, "run:scheduler", holder, SCHEDULER_LEASE_MS, now()))) {
     log.info("scheduler.overlap_skipped");
     return { ran: false, accounts: [] };
   }
   try {
-    await syncAccounts(deps.db, cfg.accounts, now());
-    const jobs = await loadJobs(deps.db);
+    await syncAccounts(db, cfg.accounts, now());
+    const jobs = await loadJobs(db);
     const key = await importKey(cfg.TOKEN_ENCRYPTION_KEY);
 
     const accounts = await runForAccounts(
@@ -95,7 +137,7 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
           (tokens ??= new TokenManager({
             accountKey: account.key,
             store: new D1TokenStore({
-              db: deps.db,
+              db: db,
               key,
               accountKey: account.key,
               now,
@@ -107,18 +149,19 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
             logger: accountLog,
           }));
         const ctx: JobContext = {
-          db: deps.db,
+          db: db,
           cfg,
           account,
           key,
           http,
           now,
           log: accountLog,
-          prefs: () => (prefs ??= loadPreferences(deps.db, account.key)),
+          prefs: () => (prefs ??= loadPreferences(db, account.key)),
           tokens: getTokens,
           psn: () => (psn ??= new PsnClient({ tokens: getTokens(), region: account.region, http })),
         };
         const reports: JobReport[] = [];
+        const bookkeeping: D1PreparedStatement[] = [];
         let session: boolean | undefined;
         const hasSession = async () => {
           if (session === undefined) {
@@ -133,36 +176,38 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
             reports.push({ job: job.name, status: "not_due" });
             continue;
           }
+          if (!withinBudget(usage, CRITICAL_JOBS.has(job.name))) {
+            // Stays due: it runs on the next tick, within that invocation's limits.
+            reports.push({ job: job.name, status: "deferred" });
+            continue;
+          }
           if (job.needsPsnSession && !(await hasSession())) {
             reports.push({ job: job.name, status: "no_session" });
             continue;
           }
           const started = now();
           try {
-            const out = await job.run(ctx);
-            await recordJobSuccess(
-              deps.db,
-              account.key,
-              job.name,
-              job.intervalSec,
-              out.nextRunAt,
-              now(),
+            const out = await job.run(ctx, { firstRun: !prev?.last_success_at });
+            bookkeeping.push(
+              jobSuccessStatement(db, account.key, job.name, job.intervalSec, out.nextRunAt, now()),
             );
             if (!out.idle) {
-              await recordPollRun(deps.db, {
-                accountKey: account.key,
-                job: job.name,
-                startedAt: started,
-                durationMs: now() - started,
-                status: "ok",
-                requests: out.requests,
-                events: out.events,
-              });
+              bookkeeping.push(
+                pollRunStatement(db, {
+                  accountKey: account.key,
+                  job: job.name,
+                  startedAt: started,
+                  durationMs: now() - started,
+                  status: "ok",
+                  requests: out.requests,
+                  events: out.events,
+                }),
+              );
             }
             reports.push({ job: job.name, status: "ok", events: out.events });
           } catch (err) {
-            const { failures } = await recordJobFailure(
-              deps.db,
+            const failure = jobFailureStatement(
+              db,
               prev,
               account.key,
               job.name,
@@ -171,18 +216,23 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
               now(),
               http.random,
             );
-            await recordPollRun(deps.db, {
-              accountKey: account.key,
-              job: job.name,
-              startedAt: started,
-              durationMs: now() - started,
-              status: "failed",
-              error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
-            });
-            ctx.log.warn("job.failed", { job: job.name, failures, error: err });
+            bookkeeping.push(
+              failure.statement,
+              pollRunStatement(db, {
+                accountKey: account.key,
+                job: job.name,
+                startedAt: started,
+                durationMs: now() - started,
+                status: "failed",
+                error: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+              }),
+            );
+            ctx.log.warn("job.failed", { job: job.name, failures: failure.failures, error: err });
             reports.push({ job: job.name, status: "failed" });
           }
         }
+        // One write for all of this account's job bookkeeping (free-tier query budget).
+        if (bookkeeping.length > 0) await db.batch(bookkeeping);
         return reports;
       },
       log,
@@ -192,32 +242,30 @@ export async function runScheduled(deps: SchedulerDeps): Promise<SchedulerSummar
     const retention = jobs.get(jobId(GLOBAL_ACCOUNT, RETENTION_JOB));
     if (isDue(retention, now())) {
       try {
-        purged = await purgeExpired(deps.db, now());
-        await recordJobSuccess(deps.db, GLOBAL_ACCOUNT, RETENTION_JOB, 86_400, now() + DAY, now());
+        purged = await purgeExpired(db, now());
+        await recordJobSuccess(db, GLOBAL_ACCOUNT, RETENTION_JOB, 86_400, now() + DAY, now());
       } catch (err) {
-        await recordJobFailure(
-          deps.db,
-          retention,
-          GLOBAL_ACCOUNT,
-          RETENTION_JOB,
-          86_400,
-          err,
-          now(),
-        );
+        await recordJobFailure(db, retention, GLOBAL_ACCOUNT, RETENTION_JOB, 86_400, err, now());
         log.warn("retention.failed", { error: err });
       }
     }
 
     const drained = await drainOutbox(
-      deps.db,
+      db,
       new SlackRouter(cfg.accounts, http),
       now,
-      MAX_SENDS_PER_RUN,
+      sendsWithinBudget(usage),
     );
     if (drained.sent + drained.retried + drained.dead > 0)
       log.info("outbox.drained", { ...drained });
-    return { ran: true, accounts, drained, ...(purged !== undefined ? { purged } : {}) };
+    return {
+      ran: true,
+      accounts,
+      drained,
+      usage,
+      ...(purged !== undefined ? { purged } : {}),
+    };
   } finally {
-    await releaseLease(deps.db, "run:scheduler", holder);
+    await releaseLease(db, "run:scheduler", holder);
   }
 }

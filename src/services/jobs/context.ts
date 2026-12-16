@@ -42,5 +42,14 @@ export interface JobDefinition {
    * every 3 minutes with a rejected NPSSO).
    */
   needsPsnSession?: boolean;
-  run(ctx: JobContext): Promise<JobOutcome>;
+  run(ctx: JobContext, meta: JobMeta): Promise<JobOutcome>;
+}
+
+/** This job's own history for this account. */
+export interface JobMeta {
+  /**
+   * The job has never succeeded for this account. Detectors use it to record
+   * the current state silently (a baseline) instead of announcing old items.
+   */
+  firstRun: boolean;
 }

@@ -1,6 +1,21 @@
 # Progress
 
-## 2026-12-16: Phase 2 built: friend online / offline / started playing (not yet deployed)
+## 2026-12-16: Phases 3–5 built: messages, friend requests, trophies, PS Plus, watched-game prices, game updates (not yet deployed)
+
+- `inbox` job (every tick, per account): one `groups` request (newest message of every conversation) and one `receivedRequests` request.
+  - Messages: one notification per conversation per tick, from its newest message. The owner's own messages are ignored (own account id read once from `devices/accounts/me` and stored in `accounts.psn_account_id`). Photos, videos, voice notes and stickers are labelled; unknown message types show "(new message)" and their type number is logged (this is how an invite type could be found later). Bodies are never stored; the cursor is just the message id and time. A per-account `showPreview: false` option hides the text.
+  - Friend requests: new requesters are announced with their online id (at most 5 lookups per tick); vanished requests are marked resolved.
+- `trophies` job (every 15 min): 1 request for recently updated titles; only a title whose earned count went up costs 2 more (earned list, names). Trophies earned before the baseline are never announced; after that, anything not yet recorded is (this catches trophies that sync late). At most 10 trophy messages per run.
+- `psplus` job (every 6 h, public feed): posts published in the last 7 days, once per account.
+- `wishlist` job (every 6 h, public Store query `metGetPricingDataByConceptId`, verified live for US/USD and IN/INR): checks watched games added with `pnpm watch add-game`; a new or deeper sale is posted with the store's own currency and ≈ PKR.
+- `game_updates` job (every 6 h): RSS feeds added with `pnpm watch add-feed`; only posts newer than when the feed was added. Links are rendered only if they are plain https.
+- First run of every detector is a silent baseline (no flood of old items).
+- Free-tier guard: the scheduler counts D1 queries and outbound requests per invocation and defers low-priority jobs to the next tick before the 50/50 limits; Slack sends are capped by what is left. Token reads are cached per run (one D1 read per account instead of one per PSN request). Job bookkeeping is written in one batch per account.
+- Migration `0003` adds `game_update_sources.added_at` and `wishlist_items.checked_at`.
+- Tests: 121 unit + 34 integration, all mocked. First tick after a deploy: 35 D1 queries / 16 requests; idle tick: ≤ 20 D1 queries / ≤ 4 requests.
+- **Not yet verified live:** a real new message, friend request or trophy reaching Slack.
+
+## 2026-12-16: Phase 2 built and deployed: friend online / offline / started playing
 
 - `friends` job (every 6 h):
   - syncs the friends list per account and deactivates unfriended accounts

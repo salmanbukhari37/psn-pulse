@@ -60,6 +60,12 @@ export class TokenManager {
   private readonly refreshSkewMs: number;
   private readonly renewWindowMs: number;
   private inflight: Promise<TokenSet> | null = null;
+  /**
+   * Tokens as last read or written by this instance (undefined = not read yet).
+   * One manager lives for one scheduler run, so this saves a D1 read per PSN
+   * request; renewal still re-reads under the lock.
+   */
+  private memo: TokenSet | null | undefined;
 
   constructor(opts: TokenManagerOptions) {
     this.accountKey = opts.accountKey;
@@ -94,7 +100,22 @@ export class TokenManager {
   }
 
   async status(): Promise<AuthStatus> {
-    return this.statusOf(await this.store.load());
+    return this.statusOf(await this.loadOnce());
+  }
+
+  private async loadOnce(): Promise<TokenSet | null> {
+    if (this.memo === undefined) this.memo = await this.store.load();
+    return this.memo;
+  }
+
+  private async reload(): Promise<TokenSet | null> {
+    this.memo = await this.store.load();
+    return this.memo;
+  }
+
+  private async persist(t: TokenSet): Promise<void> {
+    await this.store.save(t);
+    this.memo = t;
   }
 
   /**
@@ -103,14 +124,14 @@ export class TokenManager {
    * before the service actually stops.
    */
   async maintain(): Promise<MaintainResult> {
-    const current = await this.store.load();
+    const current = await this.loadOnce();
     const status = this.statusOf(current);
     if (!this.npsso || !current) return { action: "none", status };
     if (current.refreshTokenExpiresAt - this.now() > this.renewWindowMs) {
       return { action: "none", status };
     }
     const run = async (): Promise<MaintainResult> => {
-      const latest = await this.store.load();
+      const latest = await this.reload();
       if (latest && latest.refreshTokenExpiresAt - this.now() > this.renewWindowMs) {
         return { action: "none", status: this.statusOf(latest) };
       }
@@ -163,7 +184,7 @@ export class TokenManager {
   }
 
   private async obtain(forceRefresh: boolean): Promise<TokenSet> {
-    const cached = await this.store.load();
+    const cached = await this.loadOnce();
     this.remember(cached);
     if (cached && !forceRefresh && this.accessValid(cached)) return cached;
     const run = () => this.renew(forceRefresh, cached);
@@ -172,7 +193,7 @@ export class TokenManager {
 
   private async renew(forceRefresh: boolean, before: TokenSet | null): Promise<TokenSet> {
     // Re-read under the lock: another invocation may have renewed already.
-    const current = await this.store.load();
+    const current = await this.reload();
     this.remember(current);
     const someoneElseRenewed =
       current && before && current.obtainedAt > before.obtainedAt && this.accessValid(current);
@@ -183,7 +204,7 @@ export class TokenManager {
     if (current && this.refreshValid(current)) {
       try {
         const next = await refreshTokens(current, this.http, this.now());
-        await this.store.save(next);
+        await this.persist(next);
         this.log.info("psn.auth.refreshed", {
           accessExpiresInSec: Math.round((next.accessTokenExpiresAt - this.now()) / 1000),
         });
@@ -206,7 +227,7 @@ export class TokenManager {
     }
     try {
       const fresh = await authenticateWithNpsso(this.npsso, this.http, this.now);
-      await this.store.save(fresh);
+      await this.persist(fresh);
       this.log.info("psn.auth.bootstrapped_from_npsso", {
         refreshExpiresInHours: Math.round((fresh.refreshTokenExpiresAt - this.now()) / HOUR_MS),
       });

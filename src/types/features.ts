@@ -12,10 +12,10 @@ export const FEATURES = {
   party_invite: { label: "Party invitation", defaultEnabled: false },
   friend_request: { label: "Friend request", defaultEnabled: true },
   download_complete: { label: "Game download completed", defaultEnabled: false },
-  wishlist_discount: { label: "Wishlist discount", defaultEnabled: false },
+  wishlist_discount: { label: "Watched game price drop", defaultEnabled: true },
   psplus_monthly: { label: "PS Plus monthly games", defaultEnabled: true },
   trophy: { label: "Trophy unlocked", defaultEnabled: true },
-  game_update: { label: "Game updates / patch notes", defaultEnabled: false },
+  game_update: { label: "Game updates / patch notes", defaultEnabled: true },
   store_deals: { label: "Daily PlayStation Store deals digest", defaultEnabled: true },
 } as const;
 

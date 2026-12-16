@@ -3,6 +3,8 @@
  * read (WordPress) are well-formed, so a small tolerant parser is enough and
  * avoids a dependency.
  */
+import { defaultHttpDeps, fetchWithRetry, HttpError, type HttpDeps } from "../../utils/http";
+
 export interface RssItem {
   title: string;
   link: string;
@@ -66,4 +68,28 @@ export function parseRss(xml: string): RssItem[] {
     });
   }
   return items;
+}
+
+/** Fetch and parse a public RSS feed (https only, no credentials, 2 attempts). */
+export async function fetchRssFeed(
+  url: string,
+  deps: HttpDeps = defaultHttpDeps(),
+): Promise<RssItem[]> {
+  if (!url.startsWith("https://")) throw new HttpError(0, "a non-https feed url");
+  const res = await fetchWithRetry(
+    url,
+    {
+      headers: {
+        Accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8",
+        "User-Agent": "psn-pulse/0.1 (+rss reader)",
+      },
+    },
+    { maxAttempts: 2, timeoutMs: 15_000 },
+    deps,
+  );
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new HttpError(res.status, new URL(url).host);
+  }
+  return parseRss(await res.text());
 }

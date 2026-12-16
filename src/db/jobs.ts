@@ -45,7 +45,18 @@ export async function recordJobSuccess(
   nextRunAt: number,
   now: number,
 ): Promise<void> {
-  await db
+  await jobSuccessStatement(db, accountKey, job, intervalSec, nextRunAt, now).run();
+}
+
+export function jobSuccessStatement(
+  db: D1Database,
+  accountKey: string,
+  job: string,
+  intervalSec: number,
+  nextRunAt: number,
+  now: number,
+): D1PreparedStatement {
+  return db
     .prepare(
       `INSERT INTO job_state (account_key, job, interval_sec, next_run_at, baseline_done_at,
          last_success_at, consecutive_failures, circuit_open_until, last_error)
@@ -56,8 +67,7 @@ export async function recordJobSuccess(
          last_success_at = excluded.last_success_at, consecutive_failures = 0,
          circuit_open_until = NULL, last_error = NULL`,
     )
-    .bind(accountKey, job, intervalSec, nextRunAt, now)
-    .run();
+    .bind(accountKey, job, intervalSec, nextRunAt, now);
 }
 
 /** Exponential backoff with full jitter, capped; returns the stored row values. */
@@ -85,11 +95,26 @@ export async function recordJobFailure(
   now: number,
   random?: () => number,
 ): Promise<{ failures: number }> {
+  const f = jobFailureStatement(db, previous, accountKey, job, intervalSec, error, now, random);
+  await f.statement.run();
+  return { failures: f.failures };
+}
+
+export function jobFailureStatement(
+  db: D1Database,
+  previous: JobRow | undefined,
+  accountKey: string,
+  job: string,
+  intervalSec: number,
+  error: unknown,
+  now: number,
+  random?: () => number,
+): { statement: D1PreparedStatement; failures: number } {
   const s = failureSchedule(previous, intervalSec, now, random);
   const message = redact(
     error instanceof Error ? `${error.name}: ${error.message}` : String(error),
   );
-  await db
+  const statement = db
     .prepare(
       `INSERT INTO job_state (account_key, job, interval_sec, next_run_at, last_failure_at,
          consecutive_failures, circuit_open_until, last_error)
@@ -109,12 +134,11 @@ export async function recordJobFailure(
       s.failures,
       s.circuitOpenUntil,
       message.slice(0, 500),
-    )
-    .run();
-  return { failures: s.failures };
+    );
+  return { statement, failures: s.failures };
 }
 
-export async function recordPollRun(
+export function pollRunStatement(
   db: D1Database,
   r: {
     accountKey: string;
@@ -126,8 +150,8 @@ export async function recordPollRun(
     events?: number;
     error?: string | undefined;
   },
-): Promise<void> {
-  await db
+): D1PreparedStatement {
+  return db
     .prepare(
       `INSERT INTO poll_runs (account_key, job, started_at, duration_ms, status, psn_requests, events, error)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
@@ -141,6 +165,5 @@ export async function recordPollRun(
       r.requests ?? 0,
       r.events ?? 0,
       r.error ? redact(r.error).slice(0, 500) : null,
-    )
-    .run();
+    );
 }

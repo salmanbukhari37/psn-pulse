@@ -17,6 +17,14 @@ export class CurrencyMismatchError extends SafeError {}
 const MINOR_DIGITS: Record<string, number> = { JPY: 0, KRW: 0 };
 const minorDigits = (currency: string) => MINOR_DIGITS[currency] ?? 2;
 
+/** "$39.89" / "Rs 2,199" → minor units of `currency` (3989 / 219900), or null. */
+export function displayToMinor(display: string, currency: string): number | null {
+  const m = /(\d[\d,]*(?:\.\d+)?)/.exec(display);
+  if (!m?.[1]) return null;
+  const n = Number(m[1].replace(/,/g, ""));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 10 ** minorDigits(currency)) : null;
+}
+
 export function assertAccountCurrency(account: AccountConfig, price: Price): Price {
   if (price.currency.toUpperCase() !== account.currency) {
     throw new CurrencyMismatchError(
