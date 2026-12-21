@@ -1,0 +1,44 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Steam Pulse: a SEPARATE Worker with its own cron and its own D1 database.
+  // The PSN Worker (wrangler.jsonc, name "psn-pulse") is not touched by this file.
+  "name": "steam-pulse",
+  "main": "src/steam/index.ts",
+  "minify": true,
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // Free plan allows 5 cron triggers per account: PSN uses 1, Steam uses 1.
+  // Each job's real interval (STEAM_POLL_INTERVAL_MINUTES etc.) is enforced in code.
+  "triggers": { "crons": ["*/15 * * * *"] },
+
+  // Non-secret configuration. Webhook URLs and API keys are secrets:
+  //   wrangler secret put STEAM_SLACK_WISHLIST_WEBHOOK_URL -c wrangler.steam.jsonc  (etc.)
+  // or `pnpm steam:secrets:push --confirm`.
+  "vars": {
+    // Ships DISABLED. Set to "true" (or override in the dashboard) only after the
+    // D1 database id below and the webhook secrets are in place.
+    "STEAM_ENABLED": "true",
+    "STEAM_REGION": "IN",
+    "STEAM_CURRENCY": "INR",
+    "STEAM_POLL_INTERVAL_MINUTES": "15",
+    "STEAM_WISHLIST_MIN_DISCOUNT": "1",
+    "STEAM_TOP_DEALS_MIN_DISCOUNT": "50",
+    "STEAM_DEALS_DIGEST_HOUR": "20",
+    "TIMEZONE": "Asia/Karachi",
+    "LOCAL_CURRENCY": "PKR",
+    "LOG_LEVEL": "info",
+  },
+
+  // NOT created yet: run `wrangler d1 create steam-pulse` (owner approval), then
+  // replace database_id. The placeholder id makes `pnpm steam:deploy` refuse to run.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "steam-pulse",
+      "database_id": "9a6d1f23-6c78-4d6c-98ba-b5578eb1f919",
+      "migrations_dir": "migrations-steam",
+    },
+  ],
+}

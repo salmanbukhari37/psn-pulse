@@ -77,13 +77,13 @@ export interface TestD1 {
   statements: number;
 }
 
-export function createTestD1(): TestD1 {
+export function createTestD1(migrationsDir: string = MIGRATIONS): TestD1 {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON;");
-  for (const f of readdirSync(MIGRATIONS)
+  for (const f of readdirSync(migrationsDir)
     .filter((n) => n.endsWith(".sql"))
     .sort()) {
-    sqlite.exec(readFileSync(resolve(MIGRATIONS, f), "utf8"));
+    sqlite.exec(readFileSync(resolve(migrationsDir, f), "utf8"));
   }
   const state: TestD1 = {
     d1: undefined as unknown as D1Database,

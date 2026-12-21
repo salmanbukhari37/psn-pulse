@@ -8,8 +8,8 @@
  *  - Claiming sets status 'sending' with a lease; a crashed send is retried
  *    once the lease runs out.
  */
-import type { SlackMessage } from "../integrations/slack/webhook";
-import type { SlackRouter } from "../notifications/router";
+import type { SlackDeliveryResult, SlackMessage } from "../integrations/slack/webhook";
+import type { AccountNotification } from "../notifications/router";
 import { redact } from "../security/redact";
 import type { Feature } from "../types/features";
 
@@ -30,8 +30,8 @@ export interface OutboxRow {
 export interface NewNotification {
   accountKey: string;
   eventKey: string;
-  /** A notification feature, or "system" for service alerts (always delivered). */
-  feature: Feature | "system";
+  /** A notification feature, "system" for service alerts, or a `steam_*` feature (Steam Pulse). */
+  feature: Feature | "system" | `steam_${string}`;
   message: SlackMessage;
   now: number;
 }
@@ -124,7 +124,7 @@ export interface DrainResult {
 /** Deliver due notifications, each strictly to its own account's webhook. */
 export async function drainOutbox(
   db: D1Database,
-  router: SlackRouter,
+  router: { deliver(n: AccountNotification): Promise<SlackDeliveryResult> },
   now: () => number,
   maxSends: number,
 ): Promise<DrainResult> {

@@ -32,7 +32,18 @@
     "db:migrate:local": "wrangler d1 migrations apply psn-pulse --local",
     "db:migrate:remote": "wrangler d1 migrations apply psn-pulse --remote",
     "release": "pnpm check && pnpm test:integration && wrangler deploy",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
+    "steam:dev": "pnpm env:sync && wrangler dev -c wrangler.steam.jsonc --test-scheduled --port 8788",
+    "steam:build": "wrangler deploy -c wrangler.steam.jsonc --dry-run --outdir dist/steam",
+    "steam:test:api": "tsx scripts/steam/smoke-api.ts",
+    "steam:test:wishlist": "tsx scripts/steam/wishlist.ts",
+    "steam:test:deals": "tsx scripts/steam/deals.ts",
+    "steam:test:slack": "tsx scripts/steam/slack.ts",
+    "steam:poll:dry": "tsx scripts/steam/poll-dry.ts",
+    "steam:db:migrate:local": "wrangler d1 migrations apply steam-pulse --local -c wrangler.steam.jsonc",
+    "steam:db:migrate:remote": "wrangler d1 migrations apply steam-pulse --remote -c wrangler.steam.jsonc",
+    "steam:secrets:push": "tsx scripts/steam/push-secrets.ts",
+    "steam:deploy": "tsx scripts/steam/deploy.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"

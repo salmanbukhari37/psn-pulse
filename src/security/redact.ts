@@ -29,6 +29,8 @@ const PATTERNS: readonly [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, REDACTED],
   // OAuth authorization codes as returned by Sony (v3.XXXX).
   [/([?&#]code=)[^&\s"']+/gi, `$1${REDACTED}`],
+  // API keys passed as a query parameter (Steam Web API `key=`, ITAD `key=`).
+  [/([?&]key=)[^&\s"']+/gi, `$1${REDACTED}`],
   // npsso cookie / key=value pairs for sensitive keys.
   [
     /\b(npsso|access_token|refresh_token|id_token|accessToken|refreshToken|idToken|token|secret|password|webhook_url)(["']?\s*[:=]\s*["']?)[^"'&\s,}]+/gi,

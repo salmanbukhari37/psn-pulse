@@ -66,6 +66,17 @@ export function describeEndpoint(url: string): string {
   }
 }
 
+/** The URL of a fetch() input as a string. */
+export function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** A fetch() body as text ("" when absent or not a string). */
+export function bodyText(init?: RequestInit): string {
+  return typeof init?.body === "string" ? init.body : "";
+}
+
 export function parseRetryAfter(header: string | null, now = Date.now()): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);

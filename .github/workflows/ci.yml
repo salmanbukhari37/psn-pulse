@@ -30,6 +30,8 @@ jobs:
       - run: pnpm test
       - run: pnpm test:integration
       - run: pnpm build
+      # The Steam Worker is built (never deployed) on every push; deploying it is a separate, manual step.
+      - run: pnpm steam:build
   # Live PSN / Slack tests never run in CI: they need personal credentials.
 
   deploy:
