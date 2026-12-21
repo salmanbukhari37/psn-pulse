@@ -17,7 +17,7 @@
 
   "vars": {
     // Ships DISABLED until the database id and secrets below are in place.
-    "STEAM_ENABLED": "false",
+    "STEAM_ENABLED": "true",
     "STEAM_REGION": "PK",
     "STEAM_CURRENCY": "USD",
     "STEAM_POLL_INTERVAL_MINUTES": "15",
