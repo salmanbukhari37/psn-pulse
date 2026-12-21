@@ -1,0 +1,30 @@
+{
+  "24010": {
+    "success": true,
+    "data": {
+      "price_overview": {
+        "currency": "INR",
+        "initial": 130000,
+        "final": 26000,
+        "discount_percent": 80,
+        "initial_formatted": "₹ 1,300",
+        "final_formatted": "₹ 260"
+      }
+    }
+  },
+  "844890": {
+    "success": true,
+    "data": {
+      "price_overview": {
+        "currency": "INR",
+        "initial": 220000,
+        "final": 220000,
+        "discount_percent": 100,
+        "initial_formatted": "₹ 2,200",
+        "final_formatted": "Free"
+      }
+    }
+  },
+  "730": { "success": true, "data": [] },
+  "999": { "success": false }
+}

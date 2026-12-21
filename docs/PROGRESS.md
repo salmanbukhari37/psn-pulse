@@ -1,5 +1,19 @@
 # Progress
 
+## 2026-12-21: Steam Pulse built (branch `feature/steam-pulse`, nothing deployed, nothing pushed)
+
+A second, fully independent Worker. The PSN Worker, D1 database, secrets, 3-minute cron and PSN migrations are unchanged.
+
+- **Architecture:** `wrangler.steam.jsonc` (Worker `steam-pulse`, cron `*/15`, own D1 `steam-pulse`, migrations in `migrations-steam/`), code in `src/steam/`. Ships `STEAM_ENABLED=false` with a placeholder D1 id; the D1 database has **not** been created. See [STEAM_ARCHITECTURE.md](STEAM_ARCHITECTURE.md).
+- **Verified live (read-only, 2026-12-21):** wishlist, `appdetails` prices (INR/USD), Browse items, weekly top sellers (98 ranks), free-promo discovery. **Documented only:** IsThereAnyDeal (needs a key; the key found in `.env` is rejected by ITAD with 403 "Invalid or expired api key", so badges stay off). **Unsupported:** free weekends/trials. See [STEAM_API_FEASIBILITY.md](STEAM_API_FEASIBILITY.md).
+- **Features:** wishlist sync, wishlist discounts, further price drops, top-100 deals with 50/75/90 tiers, AAA label, free-to-keep (vs free-to-play), release notices, manual AppID tracking, daily digest, configured upcoming-sale reminders, verified historical-low badge (ITAD, optional).
+- **Region:** IN/INR default; the provider's currency is validated every time (Steam silently returns USD for an unsupported `cc`). PKR ≈ via the existing FX integration.
+- **Slack:** three channels via `SteamRouter`; no fallback webhook; config rejects shared webhooks and any reuse of a PSN webhook. Block Kit: title, cover, original/discounted price, %, savings, ≈ PKR, expiry, historical low, Steam link, region.
+- **Reliability:** reused outbox/lease/jobs; sale-episode model (recurring sales re-notify, same price does not); silent baseline + single summary; ≤8 notifications per run; cursor continuation; one heavy job per tick; budget guard.
+- **Reused PSN modules, minimally touched:** `outbox.ts` (router interface, `steam_*` feature type), `http.ts` (`requestUrl`, `bodyText`), `redact.ts` (`?key=` pattern), `d1-shim.ts` (migrations dir argument), `sync-dev-vars.ts`, CI (`pnpm steam:build`).
+- **Tests:** 199 unit + 77 integration (all mocked HTTP; Steam endpoints separately smoke-tested read-only). `pnpm check`, `pnpm test:integration`, `pnpm build`, `pnpm steam:build` all pass.
+- **Not done / needs the owner:** create the Steam D1 database, upload secrets, enable and deploy; live Slack test (`pnpm steam:test:slack --confirm`); replace the ITAD key; measure real CPU time after deploy.
+
 ## 2026-12-16: Phases 3–5 built: messages, friend requests, trophies, PS Plus, watched-game prices, game updates (not yet deployed)
 
 - `inbox` job (every tick, per account): one `groups` request (newest message of every conversation) and one `receivedRequests` request.

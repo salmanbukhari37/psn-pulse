@@ -30,6 +30,9 @@ jobs:
       - run: pnpm test
       - run: pnpm test:integration
       - run: pnpm build
+      # Both Steam Workers are built on every push; they are deployed by the deploy-steam job below.
+      - run: pnpm steam:build
+      - run: pnpm steam-pk:build
   # Live PSN / Slack tests never run in CI: they need personal credentials.
 
   deploy:
@@ -67,3 +70,47 @@ jobs:
         run: pnpm exec wrangler d1 migrations apply psn-pulse --remote
       - name: Deploy Worker
         run: pnpm exec wrangler deploy
+
+  # Steam Pulse Workers. Independent of the PSN deploy above: a failure here never blocks
+  # PSN, and a PSN failure never blocks this. Uses the same two Cloudflare secrets.
+  deploy-steam:
+    needs: check
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: deploy-steam
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - name: Require Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets (see docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Webhooks, SteamIDs and API keys are Worker secrets set once with `pnpm steam:secrets:push`;
+      # `wrangler deploy` keeps them. GitHub never sees them.
+      - name: "Steam India (steam-pulse) - migrate and deploy"
+        run: |
+          pnpm exec wrangler d1 migrations apply steam-pulse --remote -c wrangler.steam.jsonc
+          pnpm exec wrangler deploy -c wrangler.steam.jsonc
+      - name: "Steam Pakistan (steam-pulse-pk) - migrate and deploy"
+        run: |
+          if grep -q "00000000-0000-0000-0000-000000000000" wrangler.steam-pk.jsonc; then
+            echo "steam-pulse-pk skipped: its D1 database id is still the placeholder."
+            exit 0
+          fi
+          pnpm exec wrangler d1 migrations apply steam-pulse-pk --remote -c wrangler.steam-pk.jsonc
+          pnpm exec wrangler deploy -c wrangler.steam-pk.jsonc

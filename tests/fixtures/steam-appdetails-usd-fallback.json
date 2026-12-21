@@ -1,0 +1,15 @@
+{
+  "1245620": {
+    "success": true,
+    "data": {
+      "price_overview": {
+        "currency": "USD",
+        "initial": 5999,
+        "final": 3899,
+        "discount_percent": 35,
+        "initial_formatted": "$59.99",
+        "final_formatted": "$38.99 USD"
+      }
+    }
+  }
+}

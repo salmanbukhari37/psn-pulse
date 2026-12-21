@@ -1,4 +1,4 @@
-# PSN Pulse
+# PSN Pulse (and Steam Pulse)
 
 PlayStation Network notifications delivered to Slack (and so to your iPhone), for
 **multiple PSN accounts** (US and India), running serverless on the **Cloudflare
@@ -31,6 +31,25 @@ pnpm test:probe        # live read-only endpoint probe (prints structure only)
 3. Copy the `npsso` value (or the whole JSON, which is accepted too) into that account's `PSN_<ID>_NPSSO` in `.env`.
 4. Never paste it into chats, issues or commits.
 
+## Steam Pulse (second Worker)
+
+Steam wishlist, deal and free-game notifications in three Slack channels (`#steam-wishlist`, `#steam-deals`, `#steam-free-games`), as a
+**separate Worker with its own D1 database** (`wrangler.steam.jsonc`). It is deployed by its own CI job on push to `master` (never blocking the PSN deploy).
+Region/currency default to India/INR with approximate PKR amounts. Setup: [docs/STEAM_SETUP.md](docs/STEAM_SETUP.md).
+
+| Command                                                                 | What it does                                                                        |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm steam:dev`                                                        | `wrangler dev` for the Steam Worker (port 8788, `--test-scheduled`)                 |
+| `pnpm steam:build`                                                      | Bundles the Steam Worker (`--dry-run`)                                              |
+| `pnpm steam:test:api`                                                   | Live **read-only** Steam / ITAD smoke test                                          |
+| `pnpm steam:test:wishlist` / `pnpm steam:test:deals`                    | Live read-only wishlist / top-seller deal preview                                   |
+| `pnpm steam:poll:dry [--runs 2]`                                        | Real scheduler on an in-memory DB; Slack messages printed, not sent                 |
+| `pnpm steam:test:slack [--channel all] [--confirm]`                     | One test message per channel; **only with `--confirm`**                             |
+| `pnpm steam:db:migrate:local` / `pnpm steam:db:migrate:remote`          | Apply `migrations-steam/` to the local / remote Steam D1                            |
+| `pnpm steam:secrets:push [--confirm]` / `pnpm steam:deploy [--confirm]` | Upload `STEAM_*` secrets / deploy; dry-run by default, refuse the placeholder DB id |
+
+Docs: [architecture](docs/STEAM_ARCHITECTURE.md) · [API feasibility](docs/STEAM_API_FEASIBILITY.md) · [setup](docs/STEAM_SETUP.md) · [cost](docs/COST_ESTIMATION.md)
+
 ## Commands
 
 | Command                                                  | What it does                                                        |
@@ -56,6 +75,7 @@ Commands from the original plan that are not listed yet (`test:presence`, `test:
 - [Cost estimation](docs/COST_ESTIMATION.md): Free-plan budget for both accounts
 - [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md) · [Progress](docs/PROGRESS.md)
+- Steam Pulse: [Architecture](docs/STEAM_ARCHITECTURE.md) · [API feasibility](docs/STEAM_API_FEASIBILITY.md) · [Setup](docs/STEAM_SETUP.md)
 
 ## Disclaimer
 

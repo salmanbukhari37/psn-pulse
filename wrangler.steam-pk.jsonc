@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Steam Pulse for the PAKISTAN Steam account: a third, fully independent Worker
+  // (own D1 database, own secrets, own Slack channels). Same code as steam-pulse.
+  // Steam has no PKR storefront; PK prices come back in USD (see docs/STEAM_SETUP.md),
+  // and the approximate PKR amount is converted from USD.
+  "name": "steam-pulse-pk",
+  "main": "src/steam/index.ts",
+  "minify": true,
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // Offset by 7 minutes so it never fires in the same minute as steam-pulse (*/15).
+  // Cron triggers in use on this account: psn-pulse, steam-pulse, steam-pulse-pk = 3 of 5.
+  "triggers": { "crons": ["7,22,37,52 * * * *"] },
+
+  "vars": {
+    // Ships DISABLED until the database id and secrets below are in place.
+    "STEAM_ENABLED": "false",
+    "STEAM_REGION": "PK",
+    "STEAM_CURRENCY": "USD",
+    "STEAM_POLL_INTERVAL_MINUTES": "15",
+    "STEAM_WISHLIST_MIN_DISCOUNT": "1",
+    "STEAM_TOP_DEALS_MIN_DISCOUNT": "50",
+    "STEAM_DEALS_DIGEST_HOUR": "20",
+    "TIMEZONE": "Asia/Karachi",
+    "LOCAL_CURRENCY": "PKR",
+    "LOG_LEVEL": "info",
+  },
+
+  // NOT created yet: `wrangler d1 create steam-pulse-pk` (answer "no" when Wrangler offers
+  // to edit your config), then replace database_id.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "steam-pulse-pk",
+      "database_id": "700e7b84-cb48-4098-9eae-dd0b77148f54",
+      "migrations_dir": "migrations-steam",
+    },
+  ],
+}

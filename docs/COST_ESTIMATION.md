@@ -151,3 +151,62 @@ Incoming webhooks are free and need no Slack paid plan. Volume is about 200 mess
 
 - **More friends:** presence batches cost one extra request per 100 friends per account.
 - **More accounts:** each adds ~6 subrequests to a worst-case tick. Beyond ~4 accounts, the scheduler spreads accounts across alternating ticks instead of increasing the cron rate. Adding cron triggers is also free, with up to 5 per Cloudflare account.
+
+---
+
+# Steam Pulse (second Worker): added 2026-12-21
+
+**Target: $0/month, Workers Free plan only, no paid add-on.** Limits re-verified on 2026-12-21 against developers.cloudflare.com
+(`/workers/platform/limits/`, `/workers/platform/pricing/`, `/d1/platform/limits/`, `/d1/platform/pricing/`): unchanged from the table above
+(10 ms CPU per cron invocation, 50 subrequests, 50 D1 queries, 100 bound parameters per D1 query, 5 cron triggers, 100,000 requests/day,
+D1 5 M rows read and 100 k rows written per day, 500 MB per database, 10 databases per account).
+**D1 row quotas are per account, so PSN and Steam are summed below.**
+
+## Steam usage (wishlist of 300 games, 50 notifications/day)
+
+| Item                                                                                  | Per day                                      |
+| ------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Steam cron invocations (`*/15`)                                                       | 96                                           |
+| Combined Worker requests (PSN 480 + Steam 96 + health)                                | ~900 of 100,000                              |
+| Steam subrequests: wishlist 1 + 6 price calls, ×96                                    | ~670                                         |
+| top sellers (1 + 2) ×24, free (1 + 1) ×48, FX 2, ITAD ≤2/event                        | ~270                                         |
+| Slack webhooks                                                                        | ≤ 50                                         |
+| D1 rows written (leases, job_state, poll_runs, cursor, price changes, outbox/history) | ~1,800–2,500                                 |
+| D1 rows read                                                                          | ~40k                                         |
+| Storage                                                                               | < 5 MB (price history only on change, 180 d) |
+
+## Combined PSN + Steam
+
+| Resource              | PSN (above) | Steam  | Total  | Free limit | Used |
+| --------------------- | ----------- | ------ | ------ | ---------- | ---- |
+| Worker requests / day | ~770        | ~100   | ~870   | 100,000    | <1 % |
+| D1 rows written / day | ~6.5 k      | ~2.5 k | ~9 k   | 100,000    | ~9 % |
+| D1 rows read / day    | ~75 k       | ~40 k  | ~115 k | 5,000,000  | ~2 % |
+| Storage               | <10 MB      | <5 MB  | <15 MB | 500 MB × 2 | <3 % |
+| Cron triggers         | 1           | 1      | 2      | 5          |      |
+
+## Per-invocation limits (asserted in `tests/integration/steam-pipeline.test.ts`)
+
+| Scenario                                      | D1 queries | Subrequests | Limit |
+| --------------------------------------------- | ---------- | ----------- | ----- |
+| Idle tick (nothing due)                       | ≤ 6        | 0           | 50    |
+| Baseline tick, 300-game wishlist + top 100    | ≤ 50       | ≤ 50        | 50    |
+| Busy tick, 300 sales starting at once         | ≤ 50       | ≤ 50        | 50    |
+| Real dry run, 1 tracked game + top 100 + free | 35         | 11          | 50    |
+
+Jobs are deferred above 30 D1 queries / 26 requests and Slack sends are capped by the remainder.
+
+## CPU (10 ms limit): measured in Node, **verify in production**
+
+JSON parse + mapping of the 248 KB top-sellers response ≈ **2 ms**; a 60-app `appdetails` response ≈ 0.1 ms. These are warm-Node figures, not workerd.
+Mitigation: at most one heavy job per tick (top sellers and free discovery never share an invocation). Watch CPU in the dashboard after the first deploy.
+
+## Steam failure cost isolation
+
+Separate Worker, separate D1, separate cron: Steam errors, retries and rate limits cannot consume PSN's subrequest/query budget or delay its 3-minute cron.
+The only shared resource is the account-level daily D1 quota (≈9 % used in total), so even a Steam retry storm (bounded by job backoff, a circuit breaker after 5
+failures and `MAX_ATTEMPTS = 6` per Slack message) cannot realistically reach the limit.
+
+## Monthly cost
+
+**$0.** Cloudflare Workers Free + D1 Free + free webhooks + free FX/Steam/ITAD (ITAD key is free). No paid service is enabled anywhere.
