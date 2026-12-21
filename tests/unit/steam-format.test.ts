@@ -198,6 +198,6 @@ describe("baselineMessage", () => {
     expect(text).toContain(ctx.fx.quote);
     expect(text).toContain("≈");
     expect(text).toContain("Rate used");
-    expect(text).toContain("was");
+    expect(text).toContain("~₹989~");
   });
 });

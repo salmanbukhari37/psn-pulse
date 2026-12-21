@@ -193,10 +193,12 @@ export function digestMessage(
     const now =
       r.price.discountPct === 100 ? "FREE" : formatMoney(r.price.finalMinor, c.currency, c.region);
     const approx = r.price.discountPct === 100 ? null : approxHome(r.price.finalMinor, c.fx);
+    const was =
+      r.price.discountPct === 100 ? null : formatMoney(r.price.initialMinor, c.currency, c.region);
     const meta = [r.rank ? `#${String(r.rank)}` : null, r.onWishlist ? "⭐ wishlist" : null]
       .filter(Boolean)
       .join(" ");
-    return `• *−${String(r.price.discountPct)}%* ${link} — ${now}${approx ? ` (${approx})` : ""}${meta ? ` · ${meta}` : ""}`;
+    return `• *−${String(r.price.discountPct)}%* ${link} — ${now}${approx ? ` (${approx})` : ""}${was ? ` ~${was}~` : ""}${meta ? ` · ${meta}` : ""}`;
   });
   const blocks: SlackBlock[] = [
     header("🗞️", `Best Steam deals · ${dateLabel}`, c),
@@ -217,7 +219,7 @@ export function baselineMessage(
     const approx = free ? null : approxHome(r.price.finalMinor, c.fx);
     return `• *−${String(r.price.discountPct)}%* <${steamStoreUrl(r.appid)}|${esc(trunc(r.name, 60))}> — ${now}${
       approx ? ` (${approx})` : ""
-    } · was ${was}`;
+    } · ~${was}~`;
   });
   const rate =
     c.fx && c.fx.source !== "identity"
