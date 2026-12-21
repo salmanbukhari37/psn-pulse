@@ -34,7 +34,7 @@ pnpm test:probe        # live read-only endpoint probe (prints structure only)
 ## Steam Pulse (second Worker)
 
 Steam wishlist, deal and free-game notifications in three Slack channels (`#steam-wishlist`, `#steam-deals`, `#steam-free-games`), as a
-**separate Worker with its own D1 database** (`wrangler.steam.jsonc`). It ships **disabled** and is never deployed by CI.
+**separate Worker with its own D1 database** (`wrangler.steam.jsonc`). It is deployed by its own CI job on push to `master` (never blocking the PSN deploy).
 Region/currency default to India/INR with approximate PKR amounts. Setup: [docs/STEAM_SETUP.md](docs/STEAM_SETUP.md).
 
 | Command                                                                 | What it does                                                                        |

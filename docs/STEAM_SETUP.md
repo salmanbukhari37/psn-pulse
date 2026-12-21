@@ -60,8 +60,7 @@ pnpm steam:db:migrate:local # apply migrations-steam to the local D1
 4. Set `"STEAM_ENABLED": "true"` in `wrangler.steam.jsonc` (or the dashboard).
 5. `pnpm steam:deploy` (checks) then `pnpm steam:deploy --confirm`.
 
-`pnpm steam:deploy` refuses to run while the placeholder database id is present. CI builds the Steam Worker on every push but **never deploys it**; the existing
-deploy job only deploys `psn-pulse`. The first poll posts one "wishlist synced" summary per channel instead of flooding.
+`pnpm steam:deploy` refuses to run while the placeholder database id is present. On a push to `master`, CI (job `deploy-steam`) applies the Steam migrations and deploys `steam-pulse` (and `steam-pulse-pk` once its database id is set), separately from the PSN deploy job, so one failing never blocks the other. Pushes to other branches only run checks. The first poll posts one "wishlist synced" summary per channel instead of flooding.
 
 ## 8. Monitor usage and cost
 

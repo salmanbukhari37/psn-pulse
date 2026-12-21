@@ -44,6 +44,23 @@ describe("PSN Worker is unchanged", () => {
   });
 });
 
+describe("Pakistan Steam Worker is separate from India and PSN", () => {
+  const pk = jsonc("wrangler.steam-pk.jsonc") as unknown as WranglerShape;
+  it("has its own name, database, region and an offset cron", () => {
+    expect(pk.name).toBe("steam-pulse-pk");
+    expect(pk.vars).toMatchObject({ STEAM_REGION: "PK", STEAM_CURRENCY: "USD" });
+    expect(pk.d1_databases[0]?.database_name).toBe("steam-pulse-pk");
+    expect(pk.d1_databases[0]?.database_id).not.toBe(steam.d1_databases[0]?.database_id);
+    expect(pk.d1_databases[0]?.database_id).not.toBe(psn.d1_databases[0]?.database_id);
+    expect(pk.triggers.crons).not.toEqual(steam.triggers.crons);
+  });
+  it("keeps the three Workers within the five free-plan cron triggers", () => {
+    expect(
+      psn.triggers.crons.length + steam.triggers.crons.length + pk.triggers.crons.length,
+    ).toBeLessThanOrEqual(5);
+  });
+});
+
 describe("Steam Worker is separate", () => {
   it("has its own name, entry point, cron, database and migrations", () => {
     expect(steam.name).toBe("steam-pulse");

@@ -210,19 +210,26 @@ export function baselineMessage(
   stats: { total: number; onSale: number; best: DigestRow[] },
   c: RenderContext,
 ): SlackMessage {
-  const best = stats.best.map(
-    (r) =>
-      `• *−${String(r.price.discountPct)}%* <${steamStoreUrl(r.appid)}|${esc(trunc(r.name, 60))}> — ${
-        r.price.discountPct === 100 ? "FREE" : formatMoney(r.price.finalMinor, c.currency, c.region)
-      }`,
-  );
+  const best = stats.best.map((r) => {
+    const free = r.price.discountPct === 100;
+    const now = free ? "FREE" : formatMoney(r.price.finalMinor, c.currency, c.region);
+    const was = formatMoney(r.price.initialMinor, c.currency, c.region);
+    const approx = free ? null : approxHome(r.price.finalMinor, c.fx);
+    return `• *−${String(r.price.discountPct)}%* <${steamStoreUrl(r.appid)}|${esc(trunc(r.name, 60))}> — ${now}${
+      approx ? ` (${approx})` : ""
+    } · was ${was}`;
+  });
+  const rate =
+    c.fx && c.fx.source !== "identity"
+      ? `\n_Rate used: ${formatRate(c.fx)} (approximate; Steam charges in ${c.currency})_`
+      : "";
   const blocks: SlackBlock[] = [
     header("✅", "Steam wishlist synced", c),
     {
       type: "section",
       text: {
         type: "mrkdwn",
-        text: `Tracking *${String(stats.total)}* wishlist games; *${String(stats.onSale)}* currently on sale.\nFrom now on you will be notified when a sale starts or a price falls further. To avoid flooding this channel, current sales are listed once here instead of individually.${best.length ? `\n\n*Best right now*\n${best.join("\n")}` : ""}`,
+        text: `Tracking *${String(stats.total)}* wishlist games; *${String(stats.onSale)}* currently on sale.\nFrom now on you will be notified when a sale starts or a price falls further. To avoid flooding this channel, current sales are listed once here instead of individually.${best.length ? `\n\n*Best right now*\n${best.join("\n")}${rate}` : ""}`,
       },
     },
     ...fxFooter(c),

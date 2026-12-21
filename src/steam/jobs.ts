@@ -276,7 +276,7 @@ export const wishlistJob: SteamJob = {
             discount_pct: number;
             name: string | null;
           }>();
-        const best: DigestRow[] = rows.results.slice(0, 5).map((r) => ({
+        const best: DigestRow[] = rows.results.slice(0, 12).map((r) => ({
           appid: r.appid,
           name: r.name ?? `App ${String(r.appid)}`,
           price: {

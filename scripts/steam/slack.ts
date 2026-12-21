@@ -9,7 +9,7 @@ import { testMessage } from "../../src/steam/format";
 import { SteamRouter } from "../../src/steam/router";
 import { STEAM_CHANNELS, type SteamChannel } from "../../src/steam/config";
 import { argValue, bad, fail, hasFlag, info, ok } from "../lib/local-env";
-import { loadSteamLocal } from "./lib";
+import { loadSteamLocal, PROFILE } from "./lib";
 
 const cfg = loadSteamLocal();
 const want = (argValue("channel") ?? "all").toLowerCase();
@@ -19,10 +19,11 @@ for (const c of channels) {
     fail(`Unknown channel "${c}". Use: ${STEAM_CHANNELS.join(", ")}, all`);
 }
 const router = new SteamRouter(cfg.webhooks);
+const p = PROFILE ? `#steam-${PROFILE}-` : "#steam-";
 const names: Record<SteamChannel, string> = {
-  wishlist: "#steam-wishlist",
-  deals: "#steam-deals",
-  free: "#steam-free-games",
+  wishlist: `${p}wishlist`,
+  deals: `${p}deals`,
+  free: `${p}free-games`,
 };
 for (const c of channels) {
   if (!router.hasRoute(c)) fail(`The ${c} webhook (STEAM_SLACK_*_WEBHOOK_URL) is empty in .env.`);

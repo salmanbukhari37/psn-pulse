@@ -43,7 +43,18 @@
     "steam:db:migrate:local": "wrangler d1 migrations apply steam-pulse --local -c wrangler.steam.jsonc",
     "steam:db:migrate:remote": "wrangler d1 migrations apply steam-pulse --remote -c wrangler.steam.jsonc",
     "steam:secrets:push": "tsx scripts/steam/push-secrets.ts",
-    "steam:deploy": "tsx scripts/steam/deploy.ts"
+    "steam:deploy": "tsx scripts/steam/deploy.ts",
+    "steam-pk:build": "wrangler deploy -c wrangler.steam-pk.jsonc --dry-run --outdir dist/steam-pk",
+    "steam-pk:test:api": "STEAM_PROFILE=pk tsx scripts/steam/smoke-api.ts",
+    "steam-pk:test:wishlist": "STEAM_PROFILE=pk tsx scripts/steam/wishlist.ts",
+    "steam-pk:test:deals": "STEAM_PROFILE=pk tsx scripts/steam/deals.ts",
+    "steam-pk:test:slack": "STEAM_PROFILE=pk tsx scripts/steam/slack.ts",
+    "steam-pk:poll:dry": "STEAM_PROFILE=pk tsx scripts/steam/poll-dry.ts",
+    "steam-pk:db:migrate:local": "wrangler d1 migrations apply steam-pulse-pk --local -c wrangler.steam-pk.jsonc",
+    "steam-pk:db:migrate:remote": "wrangler d1 migrations apply steam-pulse-pk --remote -c wrangler.steam-pk.jsonc",
+    "steam-pk:secrets:push": "STEAM_PROFILE=pk tsx scripts/steam/push-secrets.ts",
+    "steam-pk:deploy": "STEAM_PROFILE=pk tsx scripts/steam/deploy.ts",
+    "steam-pk:dev": "pnpm env:sync && wrangler dev -c wrangler.steam-pk.jsonc --test-scheduled --port 8789"
   },
   "dependencies": {
     "zod": "^4.6.7"

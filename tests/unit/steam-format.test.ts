@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { dealMessage, digestMessage, noticeMessage, testMessage } from "../../src/steam/format";
+import {
+  baselineMessage,
+  dealMessage,
+  digestMessage,
+  noticeMessage,
+  testMessage,
+} from "../../src/steam/format";
 
 const ctx = {
   region: "IN",
@@ -168,5 +174,30 @@ describe("other messages", () => {
   it("notice and test messages carry the region", () => {
     expect(noticeMessage("t", "b", ctx).text).toContain("[IN]");
     expect(testMessage("steam-deals", ctx).text).toContain("#steam-deals");
+  });
+});
+
+describe("baselineMessage", () => {
+  it("shows the home-currency estimate and the rate for every listed game", () => {
+    const row = {
+      appid: 1,
+      name: "Game",
+      price: {
+        appid: 1,
+        currency: ctx.currency,
+        initialMinor: 98900,
+        finalMinor: 14800,
+        discountPct: 85,
+        endsTs: null,
+      },
+      rank: null,
+      onWishlist: true,
+    };
+    const m = baselineMessage({ total: 2, onSale: 1, best: [row] }, ctx);
+    const text = JSON.stringify(m.blocks);
+    expect(text).toContain(ctx.fx.quote);
+    expect(text).toContain("≈");
+    expect(text).toContain("Rate used");
+    expect(text).toContain("was");
   });
 });
