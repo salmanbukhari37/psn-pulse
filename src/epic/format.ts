@@ -1,19 +1,29 @@
 /** Slack messages for Epic free games. Facts missing from the feed are omitted. */
 import type { SlackBlock, SlackMessage } from "../integrations/slack/webhook";
 import { esc, safeLinkUrl } from "../notifications/format";
-import { formatInTimeZone } from "../utils/time";
 import { FREE_GAMES_URL, isMystery, type FreeGame } from "./api";
 
 const trunc = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** Slack shows <!date> in each reader's own time zone; the fallback is Pakistan time. */
-const when = (ms: number) =>
-  `<!date^${String(Math.floor(ms / 1000))}^{date_short_pretty} at {time}|${formatInTimeZone(new Date(ms), "Asia/Karachi", true)}>`;
+/**
+ * Pakistan time, written out ("Thu, Dec 25, 9:00 PM PKT"). Not Slack's <!date>
+ * token, which follows each reader's Slack profile time zone instead.
+ */
+export function pktTime(ms: number): string {
+  const s = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Karachi",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(ms));
+  return `${s} PKT`;
+}
+const when = pktTime;
 
 export function freeGameMessage(g: FreeGame, next: FreeGame | undefined): SlackMessage {
-  const until = g.endsAt
-    ? ` until ${formatInTimeZone(new Date(g.endsAt), "Asia/Karachi", true)}`
-    : "";
+  const until = g.endsAt ? ` until ${pktTime(g.endsAt)}` : "";
   const link = safeLinkUrl(g.url) ?? FREE_GAMES_URL;
   const lines = [`*<${link}|${esc(trunc(g.title, 200))}>*`];
   if (g.description && g.description !== g.title) lines.push(esc(trunc(g.description, 300)));
