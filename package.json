@@ -54,7 +54,13 @@
     "steam-pk:db:migrate:remote": "wrangler d1 migrations apply steam-pulse-pk --remote -c wrangler.steam-pk.jsonc",
     "steam-pk:secrets:push": "STEAM_PROFILE=pk tsx scripts/steam/push-secrets.ts",
     "steam-pk:deploy": "STEAM_PROFILE=pk tsx scripts/steam/deploy.ts",
-    "steam-pk:dev": "pnpm env:sync && wrangler dev -c wrangler.steam-pk.jsonc --test-scheduled --port 8789"
+    "steam-pk:dev": "pnpm env:sync && wrangler dev -c wrangler.steam-pk.jsonc --test-scheduled --port 8789",
+    "epic:build": "wrangler deploy -c wrangler.epic.jsonc --dry-run --outdir dist/epic",
+    "epic:poll:dry": "tsx scripts/epic/poll-dry.ts",
+    "epic:test:slack": "tsx scripts/epic/slack.ts",
+    "epic:db:migrate:remote": "wrangler d1 migrations apply epic-pulse --remote -c wrangler.epic.jsonc",
+    "epic:secrets:push": "tsx scripts/epic/push-secrets.ts",
+    "epic:deploy": "wrangler deploy -c wrangler.epic.jsonc"
   },
   "dependencies": {
     "zod": "^4.6.7"

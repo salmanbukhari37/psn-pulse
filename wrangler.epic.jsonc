@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Epic Pulse: free-game notifications. Own Worker, cron and D1 database.
+  "name": "epic-pulse",
+  "main": "src/epic/index.ts",
+  "minify": true,
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+
+  // Epic swaps games on the hour, so :02 catches a new one quickly. Never the same
+  // minute as the Steam Workers. Cron triggers on this account: 4 of 5.
+  "triggers": { "crons": ["2,17,32,47 * * * *"] },
+
+  // Secret: EPIC_SLACK_FREE_GAMES_WEBHOOK_URL (`pnpm epic:secrets:push --confirm`).
+  "vars": {
+    "EPIC_ENABLED": "true",
+    "EPIC_REGION": "PK",
+    "LOG_LEVEL": "info",
+  },
+
+  // Created 2026-12-23 with owner approval (Free plan, APAC).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "epic-pulse",
+      "database_id": "b182f4d2-8606-4414-8abc-cde3ec20062b",
+      "migrations_dir": "migrations-epic",
+    },
+  ],
+}

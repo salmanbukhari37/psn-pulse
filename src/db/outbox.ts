@@ -30,8 +30,8 @@ export interface OutboxRow {
 export interface NewNotification {
   accountKey: string;
   eventKey: string;
-  /** A notification feature, "system" for service alerts, or a `steam_*` feature (Steam Pulse). */
-  feature: Feature | "system" | `steam_${string}`;
+  /** A notification feature, "system" for service alerts, or a `steam_*` / `epic_*` feature. */
+  feature: Feature | "system" | `steam_${string}` | `epic_${string}`;
   message: SlackMessage;
   now: number;
 }
