@@ -8,11 +8,14 @@ import { formatRate, type FxQuote } from "../integrations/fx/rates";
 import { esc, regionFlag, safeLinkUrl } from "../notifications/format";
 import { approxHome, formatMoney, steamStoreUrl, type PriceSnapshot } from "./pricing";
 import type { EventKind } from "./detect";
+import { formatLocalDateTime } from "../utils/time";
 
 export interface RenderContext {
   region: string;
   currency: string;
   fx: FxQuote | null;
+  /** Zone the dates are written in; Pakistan time when absent. */
+  timeZone?: string;
 }
 
 export interface HistoricalLowView {
@@ -56,10 +59,12 @@ function image(url: string | null, alt: string): SlackBlock[] {
   return safe ? [{ type: "image", image_url: safe, alt_text: trunc(alt, 200) }] : [];
 }
 
-function expiryText(endsTs: number | null): string | null {
-  if (!endsTs) return null;
-  // Slack renders <!date> in each reader's own time zone.
-  return `<!date^${String(endsTs)}^{date_short_pretty} at {time}|${new Date(endsTs * 1000).toISOString()}>`;
+/** Dates in the owner's zone (TIMEZONE), not Slack's <!date>, which follows each reader's profile. */
+const when = (ms: number, c: RenderContext) =>
+  formatLocalDateTime(ms, c.timeZone ?? "Asia/Karachi");
+
+function expiryText(endsTs: number | null, c: RenderContext): string | null {
+  return endsTs ? when(endsTs * 1000, c) : null;
 }
 
 function fxFooter(c: RenderContext): SlackBlock[] {
@@ -100,7 +105,7 @@ export function dealMessage(kind: EventKind, d: DealView, c: RenderContext): Sla
   if (approx && !free) fields.push(`*Estimated ${c.fx?.quote ?? ""}*\n${approx}`);
   const approxSaved = approxHome(saved, c.fx);
   if (approxSaved) fields.push(`*Saves (est.)*\n${approxSaved}`);
-  const ends = expiryText(p.endsTs);
+  const ends = expiryText(p.endsTs, c);
   if (ends) fields.push(`*Offer ends*\n${ends}`);
   fields.push(`*Store region*\n${tag(c)}`);
 
@@ -246,10 +251,8 @@ export function upcomingSaleMessage(
   s: { name: string; startsAt: number; endsAt: number | null },
   c: RenderContext,
 ): SlackMessage {
-  const start = `<!date^${String(Math.floor(s.startsAt / 1000))}^{date_long_pretty} at {time}|${new Date(s.startsAt).toISOString()}>`;
-  const end = s.endsAt
-    ? `\nEnds: <!date^${String(Math.floor(s.endsAt / 1000))}^{date_long_pretty} at {time}|${new Date(s.endsAt).toISOString()}>`
-    : "";
+  const start = when(s.startsAt, c);
+  const end = s.endsAt ? `\nEnds: ${when(s.endsAt, c)}` : "";
   return {
     text: `[${c.region}] 📅 Upcoming Steam sale: ${esc(s.name)}`,
     blocks: [

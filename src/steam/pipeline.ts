@@ -92,7 +92,12 @@ export async function homeFx(ctx: SteamCtx): Promise<FxQuote | null> {
 }
 
 export async function renderContext(ctx: SteamCtx): Promise<RenderContext> {
-  return { region: ctx.cfg.region, currency: ctx.cfg.currency, fx: await homeFx(ctx) };
+  return {
+    region: ctx.cfg.region,
+    currency: ctx.cfg.currency,
+    fx: await homeFx(ctx),
+    timeZone: ctx.cfg.timeZone,
+  };
 }
 
 // --------------------------------------------------------------- ITAD lows

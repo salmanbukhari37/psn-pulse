@@ -124,7 +124,8 @@ describe("price and discount detection", () => {
     expect(body).toContain("−35%");
     expect(body).toContain("₹1,260"); // total savings
     expect(body).toContain("PKR"); // approximate home currency
-    expect(body).toContain("<!date^"); // expiry, rendered in the reader's zone
+    expect(body).toMatch(/Offer ends\*\\n\w{3}, \w{3} \d+, \d+:\d{2} [AP]M PKT/); // expiry in Pakistan time
+    expect(body).not.toContain("<!date^");
     expect(body).toContain("https://store.steampowered.com/app/1245620/");
     expect(body).toContain("/steam/apps/1245620/header.jpg"); // cover
     expect(body).toContain("🇮🇳 IN"); // store region

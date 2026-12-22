@@ -11,6 +11,26 @@ export function formatInTimeZone(date: Date, timeZone: string, withDate = false)
   return fmt.format(date).replace("GMT+5", timeZone === "Asia/Karachi" ? "PKT" : "GMT+5");
 }
 
+/**
+ * A date and time written out in a zone, e.g. "Wed, Dec 23, 9:00 PM PKT".
+ * Used instead of Slack's <!date> token, which follows each reader's Slack
+ * profile time zone rather than the owner's.
+ */
+export function formatLocalDateTime(ms: number, timeZone: string): string {
+  const s = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  })
+    .format(new Date(ms))
+    .replace(/[\u202f\u00a0]/g, " "); // some ICU builds put a narrow space before AM/PM
+  return timeZone === "Asia/Karachi" ? s.replace("GMT+5", "PKT") : s;
+}
+
 export interface LocalParts {
   year: number;
   month: number;
