@@ -1,6 +1,7 @@
 /** Slack messages for Epic free games. Facts missing from the feed are omitted. */
 import type { SlackBlock, SlackMessage } from "../integrations/slack/webhook";
 import { esc, safeLinkUrl } from "../notifications/format";
+import { formatLocalDateTime } from "../utils/time";
 import { FREE_GAMES_URL, isMystery, type FreeGame } from "./api";
 
 const trunc = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -10,15 +11,7 @@ const trunc = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…
  * token, which follows each reader's Slack profile time zone instead.
  */
 export function pktTime(ms: number): string {
-  const s = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(ms));
-  return `${s} PKT`;
+  return formatLocalDateTime(ms, "Asia/Karachi");
 }
 const when = pktTime;
 

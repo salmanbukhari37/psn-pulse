@@ -49,7 +49,7 @@ describe("dealMessage", () => {
       "−35%",
       "₹1,260",
       "PKR",
-      "<!date^1800000000",
+      "Fri, Jan 15, 1:00 PM PKT", // 1800000000 = 2027-01-15 08:00 UTC
       "store.steampowered.com/app/1245620/",
       "🇮🇳 IN",
       "approximate",
