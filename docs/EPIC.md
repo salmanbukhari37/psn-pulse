@@ -7,6 +7,7 @@ Posts to `#epic-free-games` when a game becomes free on the Epic Games Store. A 
 - **Free means** an active promotion with `discountPercentage: 0` (the percentage still to pay) and a price of 0. Ordinary sales are ignored.
 - **Once per promotion:** event key = offer id + start time. The first run announces what is free right now.
 - **Mystery games** are held until Epic publishes the real title, for at most 2 hours, then announced as they are.
+- **Price:** Epic's own normal price when the feed states one; otherwise (the feed says 0 for many giveaways) the public Steam store search, region `EPIC_REGION`, exact name match only. Shown with an approximate PKR amount and, for Steam, a link. Looked up once per new game; if nothing matches, the message has no price.
 - **Images:** if Slack rejects a message, it is sent again without the cover.
 - It notifies only; claiming stays manual.
 
