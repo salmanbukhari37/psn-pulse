@@ -52,6 +52,8 @@ let now: number;
 let body: unknown;
 let feedStatus: number;
 let posts: SlackMessage[];
+let calls: string[];
+let steamSearch: unknown;
 let slack: (m: SlackMessage) => Response;
 
 beforeEach(() => {
@@ -59,6 +61,8 @@ beforeEach(() => {
   now = START + 2 * MIN;
   feedStatus = 200;
   posts = [];
+  calls = [];
+  steamSearch = { items: [] };
   slack = () => new Response("ok");
 });
 
@@ -66,7 +70,17 @@ const http: HttpDeps = {
   sleep: () => Promise.resolve(),
   random: () => 0.5,
   fetch: (input, init) => {
-    if (requestUrl(input) !== HOOK) {
+    const url = requestUrl(input);
+    calls.push(url);
+    if (url.startsWith("https://store.steampowered.com/api/storesearch/")) {
+      return Promise.resolve(Response.json(steamSearch));
+    }
+    if (url.startsWith("https://open.er-api.com/")) {
+      return Promise.resolve(
+        Response.json({ result: "success", base_code: "USD", rates: { PKR: 280 } }),
+      );
+    }
+    if (url !== HOOK) {
       return Promise.resolve(Response.json(body, { status: feedStatus }));
     }
     const m = JSON.parse(bodyText(init)) as SlackMessage;
@@ -122,6 +136,64 @@ describe("notifications", () => {
     await tick();
     expect(posts).toHaveLength(1);
     expect(JSON.stringify(posts[0]?.blocks)).toContain(FREE_GAMES_URL);
+  });
+});
+
+describe("prices", () => {
+  it("shows the Steam price with PKR when Epic states none, and looks it up only once", async () => {
+    steamSearch = {
+      items: [
+        {
+          id: 7,
+          name: "Dungeon Clawler - Supporter Pack",
+          price: { currency: "USD", initial: 299, final: 239 },
+        },
+        {
+          id: 2356780,
+          name: "Dungeon Clawler",
+          price: { currency: "USD", initial: 699, final: 454 },
+        },
+      ],
+    };
+    body = feed(offer("a", "Dungeon Clawler", START));
+    await tick();
+    await tick();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.text).toContain("Dungeon Clawler ($6.99 ≈ PKR 1,957) until");
+    const blocks = JSON.stringify(posts[0]?.blocks);
+    expect(blocks).toContain("~$6.99~ → *FREE* · ≈ PKR 1,957");
+    expect(blocks).toContain("https://store.steampowered.com/app/2356780/");
+    expect(calls.filter((u) => u.includes("storesearch"))).toHaveLength(1);
+  });
+
+  it("uses Epic's own price when it states one", async () => {
+    body = feed(
+      offer("a", "Game", START, {
+        price: {
+          totalPrice: {
+            discountPrice: 0,
+            originalPrice: 1999,
+            currencyCode: "USD",
+            fmtPrice: { originalPrice: "$19.99" },
+          },
+        },
+      }),
+    );
+    await tick();
+    expect(posts[0]?.text).toContain("Game ($19.99 ≈ PKR 5,597) until");
+    expect(JSON.stringify(posts[0]?.blocks)).not.toContain("Steam");
+    expect(calls.some((u) => u.includes("storesearch"))).toBe(false);
+  });
+
+  it("sends the message without a price when no store has the game", async () => {
+    steamSearch = {
+      items: [{ id: 1, name: "Other Game", price: { currency: "USD", initial: 999, final: 999 } }],
+    };
+    body = feed(offer("a", "Dungeon Clawler", START));
+    await tick();
+    expect(posts).toHaveLength(1);
+    expect(JSON.stringify(posts[0]?.blocks)).toContain("*FREE*");
+    expect(posts[0]?.text).toMatch(/^🎁 Free on Epic: Dungeon Clawler until/);
   });
 });
 

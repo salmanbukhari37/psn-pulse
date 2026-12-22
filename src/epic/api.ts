@@ -34,6 +34,7 @@ const Element = z.object({
       totalPrice: z.object({
         discountPrice: z.number(),
         originalPrice: z.number(),
+        currencyCode: z.string().nullish(),
         fmtPrice: z.object({ originalPrice: z.string() }).nullish(),
       }),
     })
@@ -56,6 +57,8 @@ export interface FreeGame {
   imageUrl: string | null;
   /** Formatted normal price, or null when Epic does not state one. */
   originalPrice: string | null;
+  /** Currency of originalPrice, e.g. "USD". */
+  currency: string | null;
   startsAt: number;
   endsAt: number | null;
 }
@@ -134,6 +137,7 @@ export function parseFreeGames(json: unknown, now: number): FreeGames {
       imageUrl: imageUrl(e),
       originalPrice:
         price && price.originalPrice > 0 ? (price.fmtPrice?.originalPrice ?? null) : null,
+      currency: price?.currencyCode ?? null,
       ...w,
     });
     const active = freeWindow(

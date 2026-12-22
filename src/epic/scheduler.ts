@@ -13,9 +13,10 @@ import {
 } from "../integrations/slack/webhook";
 import { defaultHttpDeps, type HttpDeps } from "../utils/http";
 import { silentLogger, type Logger } from "../utils/logger";
-import { fetchFreeGames, isMystery } from "./api";
+import { fetchFreeGames, isMystery, type FreeGame } from "./api";
 import { loadEpicConfig } from "./config";
 import { freeGameMessage } from "./format";
+import { lookupPrices } from "./price";
 
 const ACCOUNT = "epic";
 const JOB = "free";
@@ -59,6 +60,24 @@ export async function deliverWithImageFallback(
   return hook.send({ ...message, blocks: message.blocks.filter((b) => b.type !== "image") });
 }
 
+/** Steam and FX requests stay well under the 50 subrequests of a Free invocation. */
+const MAX_PRICE_LOOKUPS = 6;
+
+async function knownKeys(db: D1Database, keys: string[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  const { results } = await db
+    .prepare(
+      `SELECT event_key FROM notification_outbox
+         WHERE account_key = ?1 AND event_key IN (SELECT value FROM json_each(?2))
+       UNION
+       SELECT event_key FROM notification_history
+         WHERE account_key = ?1 AND event_key IN (SELECT value FROM json_each(?2))`,
+    )
+    .bind(CHANNEL, JSON.stringify(keys))
+    .all<{ event_key: string }>();
+  return new Set(results.map((r) => r.event_key));
+}
+
 async function poll(
   db: D1Database,
   region: string,
@@ -69,13 +88,18 @@ async function poll(
   const { current, upcoming, skipped } = await fetchFreeGames(region, now, http);
   if (skipped > 0) log.warn("epic.elements_skipped", { skipped });
   const ready = current.filter((g) => !isMystery(g) || now - g.startsAt >= REVEAL_GRACE_MS);
+  const keyOf = (g: FreeGame) => `free|${g.id}|${String(g.startsAt)}`;
+  // Prices are looked up only for games not announced yet, not on every poll.
+  const known = await knownKeys(db, ready.map(keyOf));
+  const fresh = ready.filter((g) => !known.has(keyOf(g))).slice(0, MAX_PRICE_LOOKUPS);
+  const prices = await lookupPrices(fresh, region, http, log);
   const results = await db.batch([
     ...ready.map((g) =>
       enqueueStatement(db, {
         accountKey: CHANNEL,
-        eventKey: `free|${g.id}|${String(g.startsAt)}`,
+        eventKey: keyOf(g),
         feature: "epic_free_game",
-        message: freeGameMessage(g, upcoming[0]),
+        message: freeGameMessage(g, upcoming[0], prices.get(g.id)),
         now,
       }),
     ),

@@ -3,6 +3,7 @@ import type { SlackBlock, SlackMessage } from "../integrations/slack/webhook";
 import { esc, safeLinkUrl } from "../notifications/format";
 import { formatLocalDateTime } from "../utils/time";
 import { FREE_GAMES_URL, isMystery, type FreeGame } from "./api";
+import type { GamePrice } from "./price";
 
 const trunc = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -15,12 +16,25 @@ export function pktTime(ms: number): string {
 }
 const when = pktTime;
 
-export function freeGameMessage(g: FreeGame, next: FreeGame | undefined): SlackMessage {
+export function freeGameMessage(
+  g: FreeGame,
+  next: FreeGame | undefined,
+  price?: GamePrice,
+): SlackMessage {
   const until = g.endsAt ? ` until ${pktTime(g.endsAt)}` : "";
+  const worth = price
+    ? ` (${price.normal}${price.approxLocal ? ` ${price.approxLocal}` : ""})`
+    : "";
   const link = safeLinkUrl(g.url) ?? FREE_GAMES_URL;
   const lines = [`*<${link}|${esc(trunc(g.title, 200))}>*`];
   if (g.description && g.description !== g.title) lines.push(esc(trunc(g.description, 300)));
-  lines.push(g.originalPrice ? `~${esc(g.originalPrice)}~ → *FREE*` : "*FREE*");
+  if (price) {
+    const approx = price.approxLocal ? ` · ${price.approxLocal}` : "";
+    lines.push(`~${esc(price.normal)}~ → *FREE*${approx}`);
+    if (price.steamUrl) lines.push(`_Normal price on <${price.steamUrl}|Steam>_`);
+  } else {
+    lines.push(g.originalPrice ? `~${esc(g.originalPrice)}~ → *FREE*` : "*FREE*");
+  }
   if (g.endsAt) lines.push(`⏰ Claim before ${when(g.endsAt)}`);
   lines.push(`👉 <${link}|Claim on Epic Games>`);
 
@@ -41,7 +55,7 @@ export function freeGameMessage(g: FreeGame, next: FreeGame | undefined): SlackM
       elements: [{ type: "mrkdwn", text: `Next: ${name} · ${when(next.startsAt)}` }],
     });
   }
-  return { text: `🎁 Free on Epic: ${esc(g.title)}${until}`, blocks };
+  return { text: `🎁 Free on Epic: ${esc(g.title)}${worth}${until}`, blocks };
 }
 
 export function testMessage(): SlackMessage {
