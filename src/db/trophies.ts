@@ -78,3 +78,20 @@ export function earnedTrophyStatement(
     )
     .bind(accountKey, npCommunicationId, groupId, trophyId, earnedAt, now);
 }
+
+/** Names of the games this account has trophies in (most recently updated first). */
+export async function loadPlayedGameNames(
+  db: D1Database,
+  accountKey: string,
+  limit = 100,
+): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT title_name FROM trophy_titles
+       WHERE account_key = ?1 AND title_name IS NOT NULL
+       ORDER BY last_updated_at DESC LIMIT ?2`,
+    )
+    .bind(accountKey, limit)
+    .all<{ title_name: string }>();
+  return results.map((r) => r.title_name);
+}

@@ -62,7 +62,7 @@ export function sendsWithinBudget(u: Usage): number {
 }
 /** Order matters: auth first, friends (names) before presence. */
 import { inboxJob } from "./jobs/inbox";
-import { gameUpdatesJob, psPlusJob } from "./jobs/news";
+import { gameNewsJob, gameUpdatesJob, psPlusJob } from "./jobs/news";
 import { trophiesJob } from "./jobs/trophies";
 import { wishlistJob } from "./jobs/wishlist";
 
@@ -76,6 +76,7 @@ export const ACCOUNT_JOBS: readonly JobDefinition[] = [
   psPlusJob,
   wishlistJob,
   gameUpdatesJob,
+  gameNewsJob,
 ];
 const RETENTION_JOB = "retention";
 const DAY = 86_400_000;

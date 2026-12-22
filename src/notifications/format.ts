@@ -213,6 +213,18 @@ export const formatters = {
       },
     ),
 
+  gameNews: (c: FormatContext, e: { game: string; headline: string; url: string }) =>
+    build(
+      c.account,
+      "📰",
+      "News About Your Game",
+      [
+        { label: "Game", value: e.game },
+        { label: "Post", value: e.headline },
+      ],
+      { link: { url: e.url, text: "Read on PlayStation.Blog" } },
+    ),
+
   gameUpdate: (
     c: FormatContext,
     e: { game: string; headline: string; version?: string; url: string },

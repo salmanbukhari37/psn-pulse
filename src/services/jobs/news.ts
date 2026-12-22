@@ -10,6 +10,8 @@ import { enqueueStatement } from "../../db/outbox";
 import { gameUpdateRecordStatement, loadUpdateSources, psPlusRecordStatement } from "../../db/news";
 import { fetchPsPlusMonthly } from "../../integrations/news/psplus";
 import { fetchRssFeed } from "../../integrations/news/rss";
+import { matchGameNews } from "../../detectors/game-news";
+import { loadPlayedGameNames } from "../../db/trophies";
 import { gameUpdateKey, psPlusKey } from "../../notifications/event-key";
 import { formatters } from "../../notifications/format";
 import type { JobDefinition, JobOutcome } from "./context";
@@ -112,5 +114,58 @@ export const gameUpdatesJob: JobDefinition = {
     }
     if (statements.length > 0) await ctx.db.batch(statements);
     return { nextRunAt, events, requests, idle: statements.length === 0 };
+  },
+};
+
+/** Official PlayStation.Blog feed (all posts). Verified reachable 2026-12-16; posts carry game-name tags. */
+export const PS_BLOG_FEED_URL = "https://blog.playstation.com/feed/";
+const GAME_NEWS_INTERVAL_SEC = 3 * 3600;
+/** The feed holds the latest ~10 posts (about two days), so a 3-hour cadence misses nothing. */
+export const GAME_NEWS_WINDOW_MS = 2 * DAY;
+const GAME_NEWS_PER_RUN = 3;
+export const GAME_NEWS_SOURCE = "psblog";
+
+/**
+ * PlayStation.Blog posts about games this account plays (its trophy titles):
+ * updates, DLC, events, sales. Nothing to configure. Matching posts from the
+ * last 2 days are announced once (at most 3 per run).
+ */
+export const gameNewsJob: JobDefinition = {
+  name: "game_news",
+  intervalSec: GAME_NEWS_INTERVAL_SEC,
+  async run(ctx): Promise<JobOutcome> {
+    const nextRunAt = ctx.now() + GAME_NEWS_INTERVAL_SEC * 1000;
+    if (!(await ctx.prefs()).isEnabled("game_update")) {
+      return { nextRunAt, events: 0, requests: 0, idle: true };
+    }
+    const games = await loadPlayedGameNames(ctx.db, ctx.account.key);
+    if (games.length === 0) return { nextRunAt, events: 0, requests: 0, idle: true };
+    const items = await fetchRssFeed(PS_BLOG_FEED_URL, ctx.http);
+
+    const now = ctx.now();
+    const fresh = items.filter((i) => {
+      const at = i.publishedAt ? Date.parse(i.publishedAt) : NaN;
+      return Number.isFinite(at) && at > now - GAME_NEWS_WINDOW_MS && at <= now + DAY;
+    });
+    const matches = matchGameNews(fresh, games).slice(0, GAME_NEWS_PER_RUN);
+    if (matches.length === 0) return { nextRunAt, events: 0, requests: 1, idle: true };
+
+    const fc = { account: ctx.account, timeZone: ctx.cfg.TIMEZONE };
+    await ctx.db.batch(
+      matches.map((m) =>
+        enqueueStatement(ctx.db, {
+          accountKey: ctx.account.key,
+          eventKey: gameUpdateKey(GAME_NEWS_SOURCE, m.item.guid),
+          feature: "game_update",
+          message: formatters.gameNews(fc, {
+            game: m.game,
+            headline: m.item.title,
+            url: m.item.link,
+          }),
+          now,
+        }),
+      ),
+    );
+    return { nextRunAt, events: matches.length, requests: 1 };
   },
 };
