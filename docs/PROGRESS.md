@@ -1,5 +1,18 @@
 # Progress
 
+## 2026-12-23: Automatic game news from PlayStation.Blog
+
+- New `game_news` job (every 3 h per account, 1 public request): reads the official PlayStation.Blog feed and posts "📰 News About Your Game" for posts about games that account has trophies in (its `trophy_titles`). Nothing to configure.
+- Matching: a post tag equal to the game name, or the full name (7+ characters) inside the post title; names are normalized (case, ™/®, "(PS5)", "PS4 & PS5", punctuation).
+- Posts from the last 2 days, at most 3 per run, each once per account (toggle: `game_update`).
+- Checked against the live feed and the accounts' real game lists (read-only): one account matched 1 post, the other 0 in that window.
+- Limit: small patches (v1.02 etc.) are not on the Blog; only bigger updates, DLC, events and announcements.
+
+## Live status (2026-12-22, from production D1)
+
+- Sent so far: friend online (7 IN / 7 US), started playing (11 / 9), trophies (4 / 1), daily deals (7 / 7); 53 sent, 0 failed, no failing jobs. Online, playing and trophy notifications are now verified live.
+- Not yet seen live: a new PSN message or friend request.
+
 ## 2026-12-21: Steam Pulse built (branch `feature/steam-pulse`, nothing deployed, nothing pushed)
 
 A second, fully independent Worker. The PSN Worker, D1 database, secrets, 3-minute cron and PSN migrations are unchanged.

@@ -986,4 +986,39 @@ describe("messages, friend requests, trophies, PS Plus, wishlist, game updates (
     expect(toUs(net)).toHaveLength(0);
     expect(bodyOf(net)).not.toContain("p101");
   });
+
+  it("posts PlayStation.Blog news only about games that account plays", async () => {
+    const trophyTitles: Record<string, FakeTitle[]> = {
+      US: [{ id: "NPWR9_00", name: "Other Game™", updated: "2026-12-10T10:00:00Z", earned: 1 }],
+      IN: [{ id: "NPWR1_00", name: "ASTRO GAME™", updated: "2026-12-10T10:00:00Z", earned: 3 }],
+    };
+    const pub = (ms: number) => new Date(ms).toUTCString();
+    const blog = `<rss><channel>
+      <item><title>Astro Game gets a free winter update</title><link>https://blog.playstation.com/astro-winter/</link>
+        <guid>astro-winter</guid><category>PS5</category><category>Astro Game</category><pubDate>${pub(T_WARM - 3_600_000)}</pubDate></item>
+      <item><title>Astro Game anniversary (old post)</title><link>https://blog.playstation.com/astro-old/</link>
+        <guid>astro-old</guid><category>Astro Game</category><pubDate>${pub(T_WARM - 5 * 86_400_000)}</pubDate></item>
+      <item><title>Someone else's game launches</title><link>https://blog.playstation.com/other/</link>
+        <guid>other</guid><category>Unrelated</category><pubDate>${pub(T_WARM - 3_600_000)}</pubDate></item>
+    </channel></rss>`;
+    const feeds = { "https://blog.playstation.com/feed/": blog };
+    await warm({ trophyTitles, feeds });
+    // Trophy titles are recorded (maybe a tick later, if deferred); then the news job sees them.
+    await run(fakeNet({ trophyTitles, feeds }), T_WARM + TICK);
+    const net = fakeNet({ trophyTitles, feeds });
+    await run(net, T_WARM + 4 * 3_600_000);
+    const all = count(
+      "SELECT COUNT(*) AS n FROM notification_history WHERE event_key LIKE 'game_update|psblog|%'",
+    );
+    expect(all).toBe(1);
+    const row = t.sqlite
+      .prepare(
+        "SELECT account_key FROM notification_history WHERE event_key = 'game_update|psblog|astro-winter'",
+      )
+      .get() as { account_key: string };
+    expect(row.account_key).toBe("in");
+    const later = fakeNet({ trophyTitles, feeds });
+    await run(later, T_WARM + 8 * 3_600_000);
+    expect(later.slack().filter((p) => p.body.includes("News About Your Game"))).toHaveLength(0);
+  });
 });
