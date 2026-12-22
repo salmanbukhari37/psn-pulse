@@ -90,8 +90,8 @@ describe("notifications", () => {
     expect(await tick()).toMatchObject({ poll: "ok", queued: 2, drained: { sent: 2 } });
     expect(await tick()).toMatchObject({ poll: "ok", queued: 0, drained: { sent: 0 } });
     expect(posts.map((p) => p.text)).toEqual([
-      "🎁 Free on Epic: Dungeon Clawler until Dec 23, 9:00 PM PKT",
-      "🎁 Free on Epic: Second &amp; Game until Dec 23, 9:00 PM PKT",
+      "🎁 Free on Epic: Dungeon Clawler until Wed, Dec 23, 9:00 PM PKT",
+      "🎁 Free on Epic: Second &amp; Game until Wed, Dec 23, 9:00 PM PKT",
     ]);
     const blocks = JSON.stringify(posts[0]?.blocks);
     expect(blocks).toContain("https://store.epicgames.com/en-US/p/a-slug");
