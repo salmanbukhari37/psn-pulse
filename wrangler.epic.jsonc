@@ -19,13 +19,12 @@
     "LOG_LEVEL": "info",
   },
 
-  // NOT created yet: `wrangler d1 create epic-pulse`, then replace database_id.
-  // CI skips this Worker while the placeholder is here.
+  // Created 2026-12-23 with owner approval (Free plan, APAC).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "epic-pulse",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "b182f4d2-8606-4414-8abc-cde3ec20062b",
       "migrations_dir": "migrations-epic",
     },
   ],
