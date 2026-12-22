@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 /** Minimal JSONC reader: strips // comments and trailing commas. */
 function jsonc(file: string): Record<string, unknown> {
   const text = readFileSync(resolve(import.meta.dirname, "../..", file), "utf8")
-    .split("\n")
+    .split(/\r?\n/)
     .map((l) => l.replace(/^\s*\/\/.*$/, ""))
     .join("\n")
     .replace(/,(\s*[}\]])/g, "$1");
