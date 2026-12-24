@@ -17,6 +17,7 @@ import {
 import { fetchFxRate, formatApprox, type FxQuote } from "../../integrations/fx/rates";
 import { fetchConceptPrice, CONCEPT_PRICE_HASH } from "../../integrations/store/concept-price";
 import { priceMatchesCurrency, StoreQueryRotatedError } from "../../integrations/store/deals";
+import { fetchProductConcept } from "../../integrations/store/search";
 import { displayToMinor, storeConceptUrl } from "../../integrations/store/pricing";
 import { discountKey } from "../../notifications/event-key";
 import { formatters } from "../../notifications/format";
@@ -25,11 +26,16 @@ import type { JobDefinition, JobOutcome } from "./context";
 const WISHLIST_INTERVAL_SEC = 6 * 3600;
 /** Store requests per run; a longer list continues 10 minutes later. */
 export const WATCH_ITEMS_PER_RUN = 8;
+/** Alerts per run that get a picture and the current name (one more request each). */
+const MAX_DETAILS = 3;
 
 interface Drop {
   name: string;
   conceptId: string;
   productId: string;
+  /** The product whose price was read. */
+  pricedProductId: string;
+  imageUrl: string | null;
   baseMinor: number;
   saleMinor: number;
   endsAt: number | null;
@@ -121,10 +127,24 @@ export const wishlistJob: JobDefinition = {
           name: item.name ?? "A watched game",
           conceptId: item.conceptId,
           productId: item.productId,
+          pricedProductId: price.productId,
+          imageUrl: null,
           baseMinor,
           saleMinor,
           endsAt: price.endsAt,
         });
+      }
+    }
+
+    // Nice to have: without it the alert uses the stored name and no picture.
+    for (const d of drops.slice(0, MAX_DETAILS)) {
+      try {
+        requests++;
+        const p = await fetchProductConcept(d.pricedProductId, account.locale, ctx.http);
+        d.name = p?.productName ?? d.name;
+        d.imageUrl = p?.bannerUrl ?? null;
+      } catch (err) {
+        ctx.log.warn("wishlist.details_failed", { concept: d.conceptId, error: err });
       }
     }
 
@@ -149,6 +169,7 @@ export const wishlistJob: JobDefinition = {
           feature: "wishlist_discount",
           message: formatters.wishlistDiscount(fc, {
             game: d.name,
+            imageUrl: d.imageUrl,
             original: { amountMinor: d.baseMinor, currency: account.currency },
             current: { amountMinor: d.saleMinor, currency: account.currency },
             url: storeConceptUrl(account, d.conceptId),

@@ -167,10 +167,11 @@ export const formatters = {
       url?: string;
       endsAt?: Date | undefined;
       localApprox?: string | null | undefined;
+      imageUrl?: string | null | undefined;
     },
   ) => {
     const pct = discountPercent(e.original, e.current);
-    return build(
+    const message = build(
       c.account,
       "🔥",
       "Wishlist Price Drop",
@@ -187,6 +188,11 @@ export const formatters = {
       ],
       { link: e.url ? { url: e.url, text: "View on PlayStation Store" } : undefined },
     );
+    const image = e.imageUrl ? safeLinkUrl(e.imageUrl) : null;
+    if (image) {
+      message.blocks?.push({ type: "image", image_url: image, alt_text: truncate(e.game, 200) });
+    }
+    return message;
   },
 
   psPlusMonthly: (

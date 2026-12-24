@@ -20,11 +20,17 @@ import {
   parseDisplayAmount,
   type FxQuote,
 } from "../integrations/fx/rates";
-import { SlackWebhook, type SlackBlock, type SlackMessage } from "../integrations/slack/webhook";
+import {
+  deliverWithImageFallback,
+  SlackWebhook,
+  type SlackBlock,
+  type SlackMessage,
+} from "../integrations/slack/webhook";
 import { fetchConceptPrice, type ConceptPrice } from "../integrations/store/concept-price";
 import { priceMatchesCurrency } from "../integrations/store/deals";
 import { storeConceptUrl } from "../integrations/store/pricing";
 import {
+  fetchGamePageConcept,
   fetchProductConcept,
   lookupConcept,
   searchGames,
@@ -69,12 +75,15 @@ const button = (label: string, action: string, value: string, style?: string): S
   ...(style ? { style } : {}),
 });
 
+const cover = (g: GameMatch): SlackBlock | undefined =>
+  g.coverUrl ? { type: "image", image_url: g.coverUrl, alt_text: g.name.slice(0, 200) } : undefined;
+
 const HELP = [
   "*How to use /wishlist*",
   "`/wishlist add God of War Ragnarok` find a game and add it",
   "`/wishlist list` show watched games",
   "`/wishlist remove God of War` pick a game to remove",
-  "You can also paste a PlayStation Store link after `add`.",
+  "You can also paste a game link from store.playstation.com or www.playstation.com after `add`.",
 ].join("\n");
 
 export function parseCommand(text: string): { verb: string; arg: string } {
@@ -128,7 +137,11 @@ const rateNote = (fx: FxQuote | null): SlackBlock[] =>
       ]
     : [];
 
-function gameLine(a: AccountConfig, g: GameMatch, fx: FxQuote | null): string {
+function gameLine(
+  a: AccountConfig,
+  g: Pick<GameMatch, "conceptId" | "name" | "price">,
+  fx: FxQuote | null,
+): string {
   const was = g.price.onSale
     ? ` ~${esc(g.price.basePrice)}~ ${esc(g.price.discountText ?? "on sale")}`
     : "";
@@ -144,6 +157,10 @@ async function findGames(a: AccountConfig, arg: string, http: HttpDeps): Promise
     const conceptId =
       /\/concept\/(\d{1,12})/.exec(arg)?.[1] ??
       (product ? (await fetchProductConcept(product, a.locale, http))?.conceptId : undefined);
+    const game = conceptId ? await lookupConcept(conceptId, a.locale, http) : null;
+    games = game ? [game] : [];
+  } else if (/www\.playstation\.com\//i.test(arg)) {
+    const conceptId = await fetchGamePageConcept(arg, http);
     const game = conceptId ? await lookupConcept(conceptId, a.locale, http) : null;
     games = game ? [game] : [];
   } else {
@@ -171,12 +188,14 @@ async function searchReply(
     text: `Results for ${esc(arg)}`,
     blocks: [
       section(`🔎 *Results for “${esc(arg)}”* · ${regionTag(a)}`),
-      ...games.map((g) =>
-        section(
-          gameLine(a, g, fx),
-          button("Add", "wishlist_add", `${a.key}|${g.conceptId}`, "primary"),
-        ),
-      ),
+      // A section holds one accessory (the cover), so the button gets its own row.
+      ...games.flatMap((g) => [
+        section(gameLine(a, g, fx), cover(g)),
+        {
+          type: "actions",
+          elements: [button("Add", "wishlist_add", `${a.key}|${g.conceptId}`, "primary")],
+        },
+      ]),
       ...rateNote(fx),
     ],
   };
@@ -278,7 +297,12 @@ async function addReply(
     : "You will get an alert in this account's channel when the price drops (checked every 6 hours).";
   return {
     text,
-    blocks: [section(text), section(gameLine(a, game, fx)), section(next), ...rateNote(fx)],
+    blocks: [
+      section(text),
+      section(gameLine(a, game, fx), cover(game)),
+      section(next),
+      ...rateNote(fx),
+    ],
   };
 }
 
@@ -311,7 +335,7 @@ function respondLater(
         reply = { text: "Something went wrong with the PlayStation Store. Please try again." };
       }
       const message: Reply = { ...reply, ...extra };
-      const sent = await hook.send(message);
+      const sent = await deliverWithImageFallback(hook, message);
       if (!sent.ok) d.log.warn("wishlist_command.reply_failed", { reason: sent.reason });
     })().catch((err: unknown) => {
       d.log.error("wishlist_command.crashed", { error: err });

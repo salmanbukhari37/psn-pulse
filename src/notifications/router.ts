@@ -6,6 +6,7 @@
 import type { AccountConfig } from "../config/env";
 import type { HttpDeps } from "../utils/http";
 import {
+  deliverWithImageFallback,
   SlackWebhook,
   type SlackDeliveryResult,
   type SlackMessage,
@@ -41,6 +42,6 @@ export class SlackRouter {
     if (!hook) {
       return Promise.resolve({ ok: false, retryable: false, reason: "no_webhook_for_account" });
     }
-    return hook.send(n.message);
+    return deliverWithImageFallback(hook, n.message);
   }
 }

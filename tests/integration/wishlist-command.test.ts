@@ -7,6 +7,7 @@ import { createTestD1, type TestD1 } from "../helpers/d1-shim";
 
 const SECRET = "test-signing-secret-0123456789";
 const NOW = 1_800_000_000_000;
+const IMG = "https://image.api.playstation.com/vulcan/ap";
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0/1/abc";
 const ENV = {
   TOKEN_ENCRYPTION_KEY: "x".repeat(44),
@@ -23,6 +24,7 @@ let t: TestD1;
 let replies: Record<string, unknown>[];
 let fxDown: boolean;
 let storeDown: boolean;
+let imagesBroken: boolean;
 let storeCalls: { op: string; locale: string | null }[];
 
 beforeEach(() => {
@@ -35,6 +37,7 @@ beforeEach(() => {
   storeCalls = [];
   fxDown = false;
   storeDown = false;
+  imagesBroken = false;
 });
 
 /** Two editions of concept 100, one DLC, one free game (concept 200). */
@@ -44,8 +47,18 @@ const http: HttpDeps = {
   fetch: (input, init) => {
     const url = new URL(requestUrl(input));
     if (url.host === "hooks.slack.com") {
+      if (imagesBroken && bodyText(init).includes("image_url")) {
+        return Promise.resolve(new Response("invalid_blocks", { status: 400 }));
+      }
       replies.push(JSON.parse(bodyText(init)) as Record<string, unknown>);
       return Promise.resolve(new Response("ok"));
+    }
+    if (url.host === "www.playstation.com") {
+      return Promise.resolve(
+        url.pathname === "/en-us/games/god-and-war/"
+          ? new Response('<head><meta name="conceptId" content="100" /></head>')
+          : new Response("no", { status: 404 }),
+      );
     }
     if (url.host !== "web.np.playstation.com") {
       if (fxDown) return Promise.resolve(new Response("no", { status: 404 }));
@@ -84,8 +97,12 @@ const http: HttpDeps = {
       const free = vars.productId === "FREE-1";
       data = {
         productRetrieve: {
-          name: "x",
-          concept: { id: free ? 200 : 100, name: free ? "Free Game" : "God & War" },
+          name: vars.productId === "STANDARD-1" ? "God & War" : "God & War Deluxe",
+          media: [
+            { role: "MASTER", type: "IMAGE", url: `${IMG}/cover.png` },
+            { role: "SIXTEEN_BY_NINE_BANNER", type: "IMAGE", url: `${IMG}/wide.jpg` },
+          ],
+          concept: { id: free ? 200 : 100, name: free ? "Free Game" : "The Series" },
         },
       };
     } else {
@@ -251,6 +268,29 @@ describe("/wishlist command (mocked Store and Slack)", () => {
     await click("wishlist_add", "us|100", "https://evil.example/x");
     expect(replies).toHaveLength(n);
     expect(rows()).toHaveLength(0);
+  });
+
+  it("names the tracked edition, shows covers, and still answers when Slack rejects them", async () => {
+    await command("add god of war");
+    const body = JSON.stringify(replies.at(-1));
+    expect(body).toContain("God &amp; War"); // the product, not the series
+    expect(body).not.toContain("The Series");
+    expect(body).not.toContain("Deluxe");
+    expect(body).toContain(`${IMG}/cover.png?w=240`);
+    await click("wishlist_add", "us|100");
+    expect(JSON.stringify(replies.at(-1))).toContain("cover.png");
+    imagesBroken = true;
+    await command("add god of war");
+    const plain = JSON.stringify(replies.at(-1));
+    expect(plain).toContain("us|100");
+    expect(plain).not.toContain("image_url");
+  });
+
+  it("accepts an official game page link", async () => {
+    await command("add <https://www.playstation.com/en-us/games/god-and-war/?srsltid=abc>");
+    expect(JSON.stringify(replies.at(-1))).toContain("us|100");
+    await command("add https://www.playstation.com/en-us/games/unknown/");
+    expect(JSON.stringify(replies.at(-1))).toContain("No game with a price");
   });
 
   it("parses verbs and treats a bare name as add", () => {

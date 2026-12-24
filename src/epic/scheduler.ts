@@ -7,8 +7,8 @@ import { isDue, jobFailureStatement, jobId, jobSuccessStatement, loadJobs } from
 import { acquireLease, releaseLease } from "../db/lease";
 import { drainOutbox, enqueueStatement, type DrainResult } from "../db/outbox";
 import {
+  deliverWithImageFallback,
   SlackWebhook,
-  type SlackDeliveryResult,
   type SlackMessage,
 } from "../integrations/slack/webhook";
 import { defaultHttpDeps, type HttpDeps } from "../utils/http";
@@ -43,21 +43,6 @@ export interface EpicSummary {
   /** Games newly queued in this run. */
   queued: number;
   drained?: DrainResult;
-}
-
-/**
- * Slack rejects a whole message when it cannot load the image. Losing the cover is
- * better than losing the notification, so retry once without it.
- */
-export async function deliverWithImageFallback(
-  hook: SlackWebhook,
-  message: SlackMessage,
-): Promise<SlackDeliveryResult> {
-  const result = await hook.send(message);
-  if (result.ok || result.retryable || !message.blocks?.some((b) => b.type === "image")) {
-    return result;
-  }
-  return hook.send({ ...message, blocks: message.blocks.filter((b) => b.type !== "image") });
 }
 
 /** Steam and FX requests stay well under the 50 subrequests of a Free invocation. */
