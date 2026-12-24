@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fetchConceptPrice } from "../src/integrations/store/concept-price";
-import { STORE_GRAPHQL_URL } from "../src/integrations/store/deals";
+import { fetchProductConcept } from "../src/integrations/store/search";
 import { fetchRssFeed } from "../src/integrations/news/rss";
 import {
   argValue,
@@ -29,7 +29,6 @@ import {
   warn,
 } from "./lib/local-env";
 
-const PRODUCT_HASH = "a128042177bd93dd831164103d53b73ef790d56f51dae647064cb8f9d9fc9d1a";
 const DB_NAME = "psn-pulse";
 const target = hasFlag("local") ? "--local" : "--remote";
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
@@ -81,23 +80,9 @@ function requireConfirm(what: string) {
 }
 
 async function productInfo(productId: string, locale: string) {
-  const params = new URLSearchParams({
-    operationName: "metGetProductById",
-    variables: JSON.stringify({ productId }),
-    extensions: JSON.stringify({ persistedQuery: { version: 1, sha256Hash: PRODUCT_HASH } }),
-  });
-  const res = await fetch(`${STORE_GRAPHQL_URL}?${params.toString()}`, {
-    headers: { "Content-Type": "application/json", "x-psn-store-locale-override": locale },
-  });
-  if (!res.ok) fail(`Store lookup failed (HTTP ${String(res.status)})`);
-  const j = await res.json<{
-    data?: {
-      productRetrieve?: { name?: string; concept?: { id?: string | number; name?: string } };
-    };
-  }>();
-  const p = j.data?.productRetrieve;
-  if (!p?.concept?.id) fail("That product was not found in this account's store.");
-  return { conceptId: String(p.concept.id), name: p.concept.name ?? p.name ?? null };
+  const p = await fetchProductConcept(productId, locale);
+  if (!p) fail("That product was not found in this account's store.");
+  return p;
 }
 
 async function addGame() {

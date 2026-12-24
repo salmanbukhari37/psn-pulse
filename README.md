@@ -75,6 +75,7 @@ Commands from the original plan that are not listed yet (`test:presence`, `test:
 - [Cost estimation](docs/COST_ESTIMATION.md): Free-plan budget for both accounts
 - [Security](docs/SECURITY.md) · [Deployment](docs/DEPLOYMENT.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [Development plan](docs/DEVELOPMENT_PLAN.md) · [Progress](docs/PROGRESS.md)
+- [`/wishlist` Slack command](docs/WISHLIST_COMMAND.md): add PSN games to the price watch by name
 - Epic Pulse (free games, third service): [docs/EPIC.md](docs/EPIC.md)
 - Steam Pulse: [Architecture](docs/STEAM_ARCHITECTURE.md) · [API feasibility](docs/STEAM_API_FEASIBILITY.md) · [Setup](docs/STEAM_SETUP.md)
 

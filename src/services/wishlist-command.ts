@@ -1,0 +1,298 @@
+/**
+ * The `/wishlist` Slack command: add, list and remove watched games.
+ *
+ *   POST /slack/commands      the slash command itself
+ *   POST /slack/interactions  clicks on the Add / Remove buttons
+ *
+ * Both are rejected unless Slack's signature is valid. Slack wants an answer
+ * within 3 seconds, so the request is acknowledged at once and the result is
+ * posted to the request's `response_url` (visible only to the person who asked).
+ * The channel decides the account (SLACK_WISHLIST_CHANNELS).
+ */
+import { z } from "zod";
+import { loadConfig, type AccountConfig, type Config } from "../config/env";
+import { addWatchStatement, deactivateWatchStatement, listWatched } from "../db/store-watch";
+import { verifySlackSignature } from "../integrations/slack/signature";
+import { SlackWebhook, type SlackBlock, type SlackMessage } from "../integrations/slack/webhook";
+import { priceMatchesCurrency } from "../integrations/store/deals";
+import { storeConceptUrl } from "../integrations/store/pricing";
+import {
+  fetchProductConcept,
+  lookupConcept,
+  searchGames,
+  type GameMatch,
+} from "../integrations/store/search";
+import { esc, regionTag } from "../notifications/format";
+import { registerSecret } from "../security/redact";
+import { defaultHttpDeps, type HttpDeps } from "../utils/http";
+import type { Logger } from "../utils/logger";
+
+const MAX_BODY = 64 * 1024;
+/** Slack allows 50 blocks per message. */
+const MAX_LISTED = 40;
+
+export interface CommandDeps {
+  db: D1Database;
+  env: Record<string, unknown>;
+  log: Logger;
+  waitUntil: (p: Promise<unknown>) => void;
+  http?: HttpDeps;
+  now?: () => number;
+}
+
+interface Reply extends SlackMessage {
+  response_type?: "ephemeral";
+  replace_original?: boolean;
+}
+
+const section = (text: string, accessory?: SlackBlock): SlackBlock => ({
+  type: "section",
+  text: { type: "mrkdwn", text },
+  ...(accessory ? { accessory } : {}),
+});
+
+const button = (label: string, action: string, value: string, style?: string): SlackBlock => ({
+  type: "button",
+  text: { type: "plain_text", text: label, emoji: true },
+  action_id: action,
+  value,
+  ...(style ? { style } : {}),
+});
+
+const HELP = [
+  "*How to use /wishlist*",
+  "`/wishlist add God of War Ragnarok` find a game and add it",
+  "`/wishlist list` show watched games",
+  "`/wishlist remove God of War` pick a game to remove",
+  "You can also paste a PlayStation Store link after `add`.",
+].join("\n");
+
+export function parseCommand(text: string): { verb: string; arg: string } {
+  const t = text.trim().replace(/\s+/g, " ").slice(0, 200);
+  if (t === "") return { verb: "help", arg: "" };
+  const m = /^(add|list|remove|help)(?: (.*))?$/i.exec(t);
+  // A bare game name means "add".
+  return m?.[1] ? { verb: m[1].toLowerCase(), arg: m[2] ?? "" } : { verb: "add", arg: t };
+}
+
+/** Account for a channel, by channel id or name ("us:psn-us,in:psn-india"). */
+export function accountForChannel(cfg: Config, id: string, name: string): AccountConfig | null {
+  for (const pair of cfg.SLACK_WISHLIST_CHANNELS.split(",")) {
+    const [key, channel] = pair.split(":").map((s) => s.trim().replace(/^#/, ""));
+    if (channel && (channel === id || channel === name)) {
+      return cfg.accounts.find((a) => a.key === key?.toLowerCase() && a.enabled) ?? null;
+    }
+  }
+  return null;
+}
+
+function gameLine(a: AccountConfig, g: GameMatch): string {
+  const was = g.price.onSale
+    ? ` ~${esc(g.price.basePrice)}~ ${esc(g.price.discountText ?? "on sale")}`
+    : "";
+  return `*<${storeConceptUrl(a, g.conceptId)}|${esc(g.name)}>*\n${esc(g.price.salePrice)}${was}`;
+}
+
+async function findGames(a: AccountConfig, arg: string, http: HttpDeps): Promise<GameMatch[]> {
+  let games: GameMatch[];
+  if (/store\.playstation\.com\//i.test(arg)) {
+    const product = /\/product\/([A-Z0-9_-]{10,60})/i.exec(arg)?.[1];
+    const conceptId =
+      /\/concept\/(\d{1,12})/.exec(arg)?.[1] ??
+      (product ? (await fetchProductConcept(product, a.locale, http))?.conceptId : undefined);
+    const game = conceptId ? await lookupConcept(conceptId, a.locale, http) : null;
+    games = game ? [game] : [];
+  } else {
+    games = await searchGames(arg, a.locale, 6, http);
+  }
+  // Free games have no price to watch; another store's currency is never shown.
+  return games.filter((g) => priceMatchesCurrency(g.price.basePrice, a.currency));
+}
+
+async function searchReply(a: AccountConfig, arg: string, http: HttpDeps): Promise<Reply> {
+  if (!arg) return { text: "Add a game name, for example `/wishlist add God of War Ragnarok`." };
+  const games = await findGames(a, arg, http);
+  if (games.length === 0) {
+    return {
+      text: `No game with a price found for “${esc(arg)}” in the ${a.region} store. Try the full name or a Store link.`,
+    };
+  }
+  return {
+    text: `Results for ${esc(arg)}`,
+    blocks: [
+      section(`🔎 *Results for “${esc(arg)}”* · ${regionTag(a)}`),
+      ...games.map((g) =>
+        section(
+          gameLine(a, g),
+          button("Add", "wishlist_add", `${a.key}|${g.conceptId}`, "primary"),
+        ),
+      ),
+    ],
+  };
+}
+
+async function listReply(
+  db: D1Database,
+  a: AccountConfig,
+  filter: string,
+  note?: string,
+): Promise<Reply> {
+  const needle = filter.toLowerCase();
+  const items = (await listWatched(db, a.key)).filter((i) =>
+    (i.name ?? "").toLowerCase().includes(needle),
+  );
+  const title =
+    items.length > 0
+      ? `⭐ *Wishlist* · ${regionTag(a)} · ${String(items.length)} game(s)`
+      : filter
+        ? `No watched game matches “${esc(filter)}”.`
+        : `The ${a.region} wishlist is empty. Add a game with \`/wishlist add <name>\`.`;
+  const blocks = [
+    ...(note ? [section(note)] : []),
+    section(title),
+    ...items
+      .slice(0, MAX_LISTED)
+      .map((i) =>
+        section(
+          `<${storeConceptUrl(a, i.conceptId)}|${esc(i.name ?? i.conceptId)}>`,
+          button("Remove", "wishlist_remove", `${a.key}|${i.conceptId}`),
+        ),
+      ),
+    ...(items.length > MAX_LISTED
+      ? [
+          section(
+            `Only the first ${String(MAX_LISTED)} are shown. Use \`/wishlist remove <name>\`.`,
+          ),
+        ]
+      : []),
+  ];
+  return { text: note ?? title, blocks };
+}
+
+async function addReply(d: CommandDeps, a: AccountConfig, conceptId: string, http: HttpDeps) {
+  const game = await lookupConcept(conceptId, a.locale, http);
+  if (!game || !priceMatchesCurrency(game.price.basePrice, a.currency)) {
+    return { text: "That game has no price in this store right now, so it was not added." };
+  }
+  await addWatchStatement(d.db, {
+    accountKey: a.key,
+    productId: game.price.productId,
+    conceptId,
+    name: game.name.slice(0, 200),
+    now: (d.now ?? Date.now)(),
+  }).run();
+  const text = `✅ Added to the wishlist · ${regionTag(a)}`;
+  const next = game.price.onSale
+    ? "It is on sale now, so the first alert arrives within 6 hours."
+    : "You will get an alert in this account's channel when the price drops (checked every 6 hours).";
+  return { text, blocks: [section(text), section(gameLine(a, game)), section(next)] };
+}
+
+async function removeReply(d: CommandDeps, a: AccountConfig, conceptId: string) {
+  await deactivateWatchStatement(d.db, a.key, conceptId).run();
+  return listReply(d.db, a, "", "🗑️ Removed from the wishlist.");
+}
+
+/** Run `work` after the acknowledgement and post its result (or a plain failure note). */
+function respondLater(
+  d: CommandDeps,
+  responseUrl: string,
+  extra: Partial<Reply>,
+  work: () => Promise<Reply>,
+): void {
+  d.waitUntil(
+    (async () => {
+      const hook = new SlackWebhook(responseUrl, d.http);
+      let reply: Reply;
+      try {
+        reply = await work();
+      } catch (err) {
+        d.log.error("wishlist_command.failed", { error: err });
+        reply = { text: "Something went wrong with the PlayStation Store. Please try again." };
+      }
+      const message: Reply = { ...reply, ...extra };
+      const sent = await hook.send(message);
+      if (!sent.ok) d.log.warn("wishlist_command.reply_failed", { reason: sent.reason });
+    })().catch((err: unknown) => {
+      d.log.error("wishlist_command.crashed", { error: err });
+    }),
+  );
+}
+
+const ResponseUrl = z.string().regex(/^https:\/\/hooks\.slack\.com\//);
+
+const InteractionSchema = z.object({
+  type: z.literal("block_actions"),
+  response_url: ResponseUrl,
+  actions: z
+    .array(z.object({ action_id: z.string(), value: z.string().optional() }).loose())
+    .min(1),
+});
+
+const ephemeral = (text: string) => Response.json({ response_type: "ephemeral", text });
+
+export async function handleSlackRequest(request: Request, d: CommandDeps): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const secret = d.env.SLACK_SIGNING_SECRET;
+  // Not set up yet: behave as if the route did not exist.
+  if (typeof secret !== "string" || secret.trim() === "") {
+    return new Response("Not found", { status: 404 });
+  }
+  registerSecret(secret.trim());
+  if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY) {
+    return new Response("Too large", { status: 413 });
+  }
+  const raw = await request.text();
+  const now = (d.now ?? Date.now)();
+  if (!(await verifySlackSignature(secret.trim(), request.headers, raw, now))) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  const cfg = loadConfig(d.env);
+  const form = new URLSearchParams(raw);
+  const http = d.http ?? defaultHttpDeps();
+
+  if (new URL(request.url).pathname === "/slack/interactions") {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(form.get("payload") ?? "");
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    const parsed = InteractionSchema.safeParse(payload);
+    const action = parsed.data?.actions[0];
+    const m = /^([a-z][a-z0-9]{1,9})\|(\d{1,12})$/.exec(action?.value ?? "");
+    const account = cfg.accounts.find((a) => a.key === m?.[1] && a.enabled);
+    const conceptId = m?.[2];
+    // Anything else (e.g. a click on a plain link) only needs an acknowledgement.
+    if (parsed.success && account && conceptId) {
+      const { response_url } = parsed.data;
+      if (action?.action_id === "wishlist_add") {
+        respondLater(d, response_url, { replace_original: true }, () =>
+          addReply(d, account, conceptId, http),
+        );
+      } else if (action?.action_id === "wishlist_remove") {
+        respondLater(d, response_url, { replace_original: true }, () =>
+          removeReply(d, account, conceptId),
+        );
+      }
+    }
+    return new Response(null, { status: 200 });
+  }
+
+  const { verb, arg } = parseCommand(form.get("text") ?? "");
+  if (verb === "help") return ephemeral(HELP);
+  const channelId = form.get("channel_id") ?? "";
+  const account = accountForChannel(cfg, channelId, form.get("channel_name") ?? "");
+  if (!account) {
+    return ephemeral(
+      `This channel is not linked to a PSN account. Use the command in your PSN US or India channel, or link this one (channel id \`${esc(channelId)}\`) in SLACK_WISHLIST_CHANNELS.`,
+    );
+  }
+  const url = ResponseUrl.safeParse(form.get("response_url"));
+  if (!url.success) return new Response("Bad request", { status: 400 });
+  respondLater(d, url.data, { response_type: "ephemeral" }, () =>
+    verb === "add" ? searchReply(account, arg, http) : listReply(d.db, account, arg),
+  );
+  return ephemeral(verb === "add" ? "🔎 Searching the PlayStation Store…" : "Loading…");
+}
