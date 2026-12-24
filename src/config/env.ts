@@ -97,6 +97,15 @@ const GlobalSchema = z.object({
     .toLowerCase()
     .regex(/^[0-9a-f]{64}$/, "must be a 64-character hex SHA-256 hash")
     .optional(),
+  /** Which Slack channel (name or id) belongs to which account for `/wishlist`. */
+  SLACK_WISHLIST_CHANNELS: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z0-9]+:[^,:\s]+(?:\s*,\s*[a-z0-9]+:[^,:\s]+)*$/i,
+      "must look like us:psn-us,in:psn-india",
+    )
+    .default("us:psn-us,in:psn-india"),
 });
 
 export type GlobalConfig = z.infer<typeof GlobalSchema>;

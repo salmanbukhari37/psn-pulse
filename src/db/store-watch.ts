@@ -98,3 +98,43 @@ export function watchCheckedStatement(
     .prepare("UPDATE wishlist_items SET checked_at = ?3 WHERE account_key = ?1 AND product_id = ?2")
     .bind(accountKey, productId, now);
 }
+
+export async function listWatched(
+  db: D1Database,
+  accountKey: string,
+): Promise<{ conceptId: string; name: string | null }[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT concept_id, MAX(name) AS name FROM wishlist_items
+       WHERE account_key = ?1 AND active = 1 AND concept_id IS NOT NULL
+       GROUP BY concept_id ORDER BY name`,
+    )
+    .bind(accountKey)
+    .all<{ concept_id: string; name: string | null }>();
+  return results.map((r) => ({ conceptId: r.concept_id, name: r.name }));
+}
+
+/** Watch a game (again). checked_at = 0 puts it first in the next price check. */
+export function addWatchStatement(
+  db: D1Database,
+  w: { accountKey: string; productId: string; conceptId: string; name: string; now: number },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO wishlist_items (account_key, product_id, concept_id, name, source, active, added_at, checked_at)
+       VALUES (?1, ?2, ?3, ?4, 'manual', 1, ?5, 0)
+       ON CONFLICT (account_key, product_id) DO UPDATE SET
+         active = 1, concept_id = excluded.concept_id, name = excluded.name, checked_at = 0`,
+    )
+    .bind(w.accountKey, w.productId, w.conceptId, w.name, w.now);
+}
+
+export function deactivateWatchStatement(
+  db: D1Database,
+  accountKey: string,
+  conceptId: string,
+): D1PreparedStatement {
+  return db
+    .prepare("UPDATE wishlist_items SET active = 0 WHERE account_key = ?1 AND concept_id = ?2")
+    .bind(accountKey, conceptId);
+}

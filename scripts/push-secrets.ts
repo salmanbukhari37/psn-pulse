@@ -48,6 +48,11 @@ for (const a of cfg.accounts) {
   if (a.slackWebhookUrl) secrets[`SLACK_${id}_WEBHOOK_URL`] = a.slackWebhookUrl;
   else warn(`SLACK_${id}_WEBHOOK_URL is empty in .env; not uploaded`);
 }
+const signing = (process.env.SLACK_SIGNING_SECRET as string | undefined)?.trim();
+if (signing) {
+  registerSecret(signing);
+  secrets.SLACK_SIGNING_SECRET = signing;
+} else warn("SLACK_SIGNING_SECRET is empty in .env; not uploaded (/wishlist stays off)");
 const rotate = hasFlag("rotate-key");
 if (!existing.includes("TOKEN_ENCRYPTION_KEY") || rotate) {
   const key = randomBytes(32).toString("base64");

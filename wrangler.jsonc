@@ -4,7 +4,9 @@
   "main": "src/index.ts",
   "minify": true,
   "compatibility_date": "2026-12-01",
-  "workers_dev": false,
+  // Public URL needed by the Slack /wishlist command; its routes only accept signed requests.
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": true },
 
   // One cron trigger for ALL accounts (Free plan: 5 per account). Each
@@ -14,7 +16,7 @@
   // Non-secret configuration. Accounts are discovered from the PSN_<ID>_* keys.
   // Secrets are set with `wrangler secret put` — never here:
   //   PSN_US_NPSSO, SLACK_US_WEBHOOK_URL, PSN_IN_NPSSO, SLACK_IN_WEBHOOK_URL,
-  //   TOKEN_ENCRYPTION_KEY
+  //   TOKEN_ENCRYPTION_KEY, SLACK_SIGNING_SECRET (optional, turns on /wishlist)
   "vars": {
     "PSN_US_REGION": "US",
     "PSN_US_LOCALE": "en-US",
@@ -29,6 +31,8 @@
     "LOG_LEVEL": "info",
     "LOCAL_CURRENCY": "PKR",
     "DEALS_DIGEST_HOUR": "20",
+    // /wishlist: account:channel (channel name, or its id for a private channel).
+    "SLACK_WISHLIST_CHANNELS": "us:psn-us,in:psn-india",
   },
 
   // Created 2026-12-16 with owner approval (`wrangler d1 create psn-pulse`, region APAC).
