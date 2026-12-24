@@ -26,7 +26,7 @@ import {
   type SlackBlock,
   type SlackMessage,
 } from "../integrations/slack/webhook";
-import { fetchConceptPrice, type ConceptPrice } from "../integrations/store/concept-price";
+import { fetchConceptPrice } from "../integrations/store/concept-price";
 import { priceMatchesCurrency } from "../integrations/store/deals";
 import { storeConceptUrl } from "../integrations/store/pricing";
 import {
@@ -34,6 +34,7 @@ import {
   fetchProductConcept,
   lookupConcept,
   searchGames,
+  toMatch,
   type GameMatch,
 } from "../integrations/store/search";
 import { esc, regionTag } from "../notifications/format";
@@ -42,10 +43,12 @@ import { defaultHttpDeps, type HttpDeps } from "../utils/http";
 import type { Logger } from "../utils/logger";
 
 const MAX_BODY = 64 * 1024;
-/** Slack allows 50 blocks per message. */
-const MAX_LISTED = 40;
+/** Slack allows 50 blocks per message; a game with a cover takes two. */
+const MAX_LISTED = 30;
 /** One Store request each (two with a retry); Workers Free allows 50 per invocation. */
 const MAX_PRICED = 20;
+/** Listed games that also get a cover and their current name (one more request, never retried). */
+const MAX_PICTURED = 15;
 
 export interface CommandDeps {
   db: D1Database;
@@ -201,25 +204,33 @@ async function searchReply(
   };
 }
 
-/** Live prices by concept id. A game whose price cannot be read is simply left out. */
-async function livePrices(
+/**
+ * Live price, name and cover by concept id. A game whose price cannot be read is
+ * left out; one whose details cannot be read has no cover and its id as name.
+ */
+async function liveGames(
   d: CommandDeps,
   a: AccountConfig,
   conceptIds: string[],
   http: HttpDeps,
-): Promise<Map<string, ConceptPrice>> {
-  const prices = new Map<string, ConceptPrice>();
+): Promise<Map<string, GameMatch>> {
+  const games = new Map<string, GameMatch>();
   await Promise.all(
-    conceptIds.map(async (id) => {
+    conceptIds.map(async (id, i) => {
       try {
         const price = await fetchConceptPrice(id, a.locale, http);
-        if (price && priceMatchesCurrency(price.basePrice, a.currency)) prices.set(id, price);
+        if (!price || !priceMatchesCurrency(price.basePrice, a.currency)) return;
+        const product =
+          i < MAX_PICTURED
+            ? await fetchProductConcept(price.productId, a.locale, http, 1).catch(() => null)
+            : null;
+        games.set(id, toMatch(price, id, product));
       } catch (err) {
         d.log.warn("wishlist_command.price_failed", { concept: id, error: err });
       }
     }),
   );
-  return prices;
+  return games;
 }
 
 async function listReply(
@@ -235,16 +246,23 @@ async function listReply(
     (i.name ?? "").toLowerCase().includes(needle),
   );
   const priced = items.slice(0, MAX_PRICED).map((i) => i.conceptId);
-  const [prices, fx] =
+  const [games, fx] =
     priced.length > 0
-      ? await Promise.all([livePrices(d, a, priced, http), homeRate(d, cfg, a, http)])
-      : [new Map<string, ConceptPrice>(), null];
-  const line = (i: { conceptId: string; name: string | null }) => {
-    const name = i.name ?? i.conceptId;
-    const price = prices.get(i.conceptId);
-    return price
-      ? gameLine(a, { conceptId: i.conceptId, name, price }, fx)
-      : `*<${storeConceptUrl(a, i.conceptId)}|${esc(name)}>*`;
+      ? await Promise.all([liveGames(d, a, priced, http), homeRate(d, cfg, a, http)])
+      : [new Map<string, GameMatch>(), null];
+  const row = (i: { conceptId: string; name: string | null }): SlackBlock[] => {
+    const remove = button("Remove", "wishlist_remove", `${a.key}|${i.conceptId}`);
+    const live = games.get(i.conceptId);
+    if (!live) {
+      const name = i.name ?? i.conceptId;
+      return [section(`*<${storeConceptUrl(a, i.conceptId)}|${esc(name)}>*`, remove)];
+    }
+    // Without details the live name is only the id: keep the stored one.
+    const game = live.name === i.conceptId ? { ...live, name: i.name ?? live.name } : live;
+    const image = cover(game);
+    return image
+      ? [section(gameLine(a, game, fx), image), { type: "actions", elements: [remove] }]
+      : [section(gameLine(a, game, fx), remove)];
   };
   const title =
     items.length > 0
@@ -255,9 +273,7 @@ async function listReply(
   const blocks = [
     ...(note ? [section(note)] : []),
     section(title),
-    ...items
-      .slice(0, MAX_LISTED)
-      .map((i) => section(line(i), button("Remove", "wishlist_remove", `${a.key}|${i.conceptId}`))),
+    ...items.slice(0, MAX_LISTED).flatMap(row),
     ...(items.length > MAX_LISTED
       ? [
           section(
@@ -265,7 +281,7 @@ async function listReply(
           ),
         ]
       : []),
-    ...(prices.size > 0 ? rateNote(fx) : []),
+    ...(games.size > 0 ? rateNote(fx) : []),
   ];
   return { text: note ?? title, blocks };
 }
