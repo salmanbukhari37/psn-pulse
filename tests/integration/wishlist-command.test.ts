@@ -238,6 +238,8 @@ describe("/wishlist command (mocked Store and Slack)", () => {
     await command("list", "psn-india");
     const body = JSON.stringify(replies.at(-1));
     expect(body).toContain("Rs 2,499");
+    expect(body).toContain(`${IMG}/cover.png?w=240`);
+    expect(body).toContain("in|100");
     expect(body).toContain("PKR 7,519");
     storeDown = true;
     await command("list", "psn-india");
@@ -253,7 +255,7 @@ describe("/wishlist command (mocked Store and Slack)", () => {
     }
     storeCalls = [];
     await command("list");
-    expect(storeCalls).toHaveLength(20);
+    expect(storeCalls).toHaveLength(35); // 20 prices + 15 covers
     expect((replies.at(-1)?.blocks as unknown[]).length).toBeLessThanOrEqual(50);
   });
 

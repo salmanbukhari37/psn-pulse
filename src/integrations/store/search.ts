@@ -64,6 +64,7 @@ async function storeQuery(
   variables: Record<string, unknown>,
   locale: string,
   deps: HttpDeps,
+  maxAttempts = 2,
 ): Promise<unknown> {
   const params = new URLSearchParams({
     operationName,
@@ -79,7 +80,7 @@ async function storeQuery(
         "x-psn-store-locale-override": locale,
       },
     },
-    { maxAttempts: 2, timeoutMs: 8_000 },
+    { maxAttempts, timeoutMs: 8_000 },
     deps,
   );
   const text = await res.text();
@@ -138,8 +139,16 @@ export async function fetchProductConcept(
   productId: string,
   locale: string,
   deps: HttpDeps = defaultHttpDeps(),
+  maxAttempts = 2,
 ): Promise<ProductInfo | null> {
-  const data = await storeQuery("metGetProductById", PRODUCT_HASH, { productId }, locale, deps);
+  const data = await storeQuery(
+    "metGetProductById",
+    PRODUCT_HASH,
+    { productId },
+    locale,
+    deps,
+    maxAttempts,
+  );
   const parsed = ProductSchema.safeParse(data);
   if (!parsed.success) throw new StoreResponseError("Store product had an unexpected shape");
   const p = parsed.data.productRetrieve;
@@ -179,7 +188,11 @@ export interface GameMatch {
 }
 
 /** Named after the product whose price is tracked, not the concept (which can be a series). */
-const toMatch = (price: ConceptPrice, conceptId: string, p?: ProductInfo | null): GameMatch => ({
+export const toMatch = (
+  price: ConceptPrice,
+  conceptId: string,
+  p?: ProductInfo | null,
+): GameMatch => ({
   conceptId,
   name: p?.productName ?? p?.name ?? conceptId,
   price,
