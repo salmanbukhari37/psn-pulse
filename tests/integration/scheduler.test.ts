@@ -176,6 +176,23 @@ function fakeNet(opts: FakeOptions = {}) {
           },
         });
       }
+      if (url.includes("operationName=metGetProductById")) {
+        return Response.json({
+          data: {
+            productRetrieve: {
+              name: "Resident Evil Requiem Standard",
+              media: [
+                {
+                  role: "SIXTEEN_BY_NINE_BANNER",
+                  type: "IMAGE",
+                  url: "https://image.api.playstation.com/vulcan/wide.jpg",
+                },
+              ],
+              concept: { id: 10015533, name: "Resident Evil" },
+            },
+          },
+        });
+      }
       if (url.startsWith("https://web.np.playstation.com/api/graphql/v1/op")) {
         const locale = headers.get("x-psn-store-locale-override") ?? "";
         if (opts.storeRotated)
@@ -947,7 +964,8 @@ describe("messages, friend requests, trophies, PS Plus, wishlist, game updates (
     await run(net, T_WARM + 14 * 3_600_000);
     const us = toUs(net);
     expect(us).toHaveLength(1);
-    expect(us[0]).toContain("Resident Evil Requiem");
+    expect(us[0]).toContain("Resident Evil Requiem Standard");
+    expect(us[0]).toContain("https://image.api.playstation.com/vulcan/wide.jpg?w=960");
     expect(us[0]).toContain("$34.99");
     expect(us[0]).toContain("PKR 9,687"); // 34.99 × 276.84
     expect(us[0]).toContain("/en-us/concept/10015533");

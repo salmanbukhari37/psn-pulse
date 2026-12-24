@@ -30,4 +30,7 @@ Private channel: Slack hides its name, so the command replies with the channel i
 - Anyone in the Slack workspace who can use the command in those channels can change the list.
 - Prices are live, with an approximate PKR amount. `list` prices the first 20 games (free-plan request limit).
 - Alerts follow the game's default edition, whose price is the one shown. Free and unpriced games cannot be added.
+- Games are named after the edition whose price is watched, not the series ("Call of Duty®: Modern Warfare® 4").
+- Links work from `store.playstation.com` (product or concept) and `www.playstation.com/<locale>/games/<name>`.
+- Search and add replies show the cover, sale alerts a wide picture. If Slack cannot load it, the message is sent without it.
 - The search is an unofficial Store query (EXPERIMENTAL). If Sony changes it, a Store link may still work.

@@ -131,11 +131,14 @@ export function buildDealsUrl(o: FetchDealsOptions): string {
   );
 }
 
-const IMAGE_ROLES = ["MASTER", "GAMEHUB_COVER_ART", "FOUR_BY_THREE_BANNER", "BACKGROUND"];
+export const IMAGE_ROLES = ["MASTER", "GAMEHUB_COVER_ART", "FOUR_BY_THREE_BANNER", "BACKGROUND"];
 
-function pickImage(media: z.infer<typeof ProductSchema>["media"]): string | null {
+export function pickImage(
+  media: z.infer<typeof ProductSchema>["media"],
+  roles: readonly string[] = IMAGE_ROLES,
+): string | null {
   const images = (media ?? []).filter((m) => m.type === "IMAGE");
-  for (const role of IMAGE_ROLES) {
+  for (const role of roles) {
     const hit = images.find((m) => m.role === role);
     if (hit) return hit.url;
   }

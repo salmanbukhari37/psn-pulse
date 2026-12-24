@@ -90,3 +90,27 @@ export class SlackWebhook {
     return { ok: false, retryable: !PERMANENT_REASONS.has(reason) && res.status >= 500, reason };
   }
 }
+
+const isImage = (b: unknown): boolean => (b as SlackBlock | undefined)?.type === "image";
+
+/**
+ * Slack rejects a whole message when it cannot load an image. Losing the picture is
+ * better than losing the notification, so retry once without images.
+ */
+export async function deliverWithImageFallback(
+  hook: SlackWebhook,
+  message: SlackMessage,
+): Promise<SlackDeliveryResult> {
+  const result = await hook.send(message);
+  if (
+    result.ok ||
+    result.retryable ||
+    !message.blocks?.some((b) => isImage(b) || isImage(b.accessory))
+  ) {
+    return result;
+  }
+  const blocks = message.blocks
+    .filter((b) => !isImage(b))
+    .map((b) => (isImage(b.accessory) ? { ...b, accessory: undefined } : b));
+  return hook.send({ ...message, blocks });
+}

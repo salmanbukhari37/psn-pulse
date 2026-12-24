@@ -91,17 +91,17 @@ async function addGame() {
   const concept = /\/concept\/(\d{1,12})/.exec(arg)?.[1];
   const product = /\/product\/([A-Z0-9_-]{10,60})/i.exec(arg)?.[1];
   let conceptId: string;
-  let name: string | null = null;
   if (concept) {
     conceptId = concept;
   } else if (product) {
-    ({ conceptId, name } = await productInfo(product, a.locale));
+    ({ conceptId } = await productInfo(product, a.locale));
   } else {
     fail("That does not look like a PlayStation Store product or concept URL.");
   }
   const price = await fetchConceptPrice(conceptId, a.locale);
   if (!price) fail(`No price found for concept ${conceptId} in the ${a.region} store.`);
-  if (!name) name = (await productInfo(price.productId, a.locale)).name;
+  const p = await productInfo(price.productId, a.locale);
+  const name = p.productName ?? p.name;
   heading(`${a.region} store, watch: ${name ?? conceptId}`);
   info(`Concept ${conceptId}, product ${price.productId}`);
   info(
