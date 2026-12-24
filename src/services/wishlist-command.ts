@@ -13,6 +13,13 @@ import { z } from "zod";
 import { loadConfig, type AccountConfig, type Config } from "../config/env";
 import { addWatchStatement, deactivateWatchStatement, listWatched } from "../db/store-watch";
 import { verifySlackSignature } from "../integrations/slack/signature";
+import {
+  fetchFxRate,
+  formatApprox,
+  formatRate,
+  parseDisplayAmount,
+  type FxQuote,
+} from "../integrations/fx/rates";
 import { SlackWebhook, type SlackBlock, type SlackMessage } from "../integrations/slack/webhook";
 import { priceMatchesCurrency } from "../integrations/store/deals";
 import { storeConceptUrl } from "../integrations/store/pricing";
@@ -86,11 +93,45 @@ export function accountForChannel(cfg: Config, id: string, name: string): Accoun
   return null;
 }
 
-function gameLine(a: AccountConfig, g: GameMatch): string {
+/** Home-currency rate, or null when disabled or unavailable (prices are then shown without it). */
+async function homeRate(
+  d: CommandDeps,
+  cfg: Config,
+  a: AccountConfig,
+  http: HttpDeps,
+): Promise<FxQuote | null> {
+  if (cfg.LOCAL_CURRENCY === "NONE" || cfg.LOCAL_CURRENCY === a.currency) return null;
+  try {
+    return await fetchFxRate(a.currency, cfg.LOCAL_CURRENCY, http);
+  } catch (err) {
+    d.log.warn("wishlist_command.fx_unavailable", { error: err });
+    return null;
+  }
+}
+
+/** The rate used and its source (the free rate API asks for attribution). */
+const rateNote = (fx: FxQuote | null): SlackBlock[] =>
+  fx
+    ? [
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: `≈ ${formatRate(fx)}, before card fees and taxes · <${fx.sourceUrl}|${esc(fx.source)}>`,
+            },
+          ],
+        },
+      ]
+    : [];
+
+function gameLine(a: AccountConfig, g: GameMatch, fx: FxQuote | null): string {
   const was = g.price.onSale
     ? ` ~${esc(g.price.basePrice)}~ ${esc(g.price.discountText ?? "on sale")}`
     : "";
-  return `*<${storeConceptUrl(a, g.conceptId)}|${esc(g.name)}>*\n${esc(g.price.salePrice)}${was}`;
+  const amount = fx ? parseDisplayAmount(g.price.salePrice) : null;
+  const home = fx && amount !== null ? `\n≈ *${formatApprox(amount * fx.rate, fx.quote)}*` : "";
+  return `*<${storeConceptUrl(a, g.conceptId)}|${esc(g.name)}>*\n${esc(g.price.salePrice)}${was}${home}`;
 }
 
 async function findGames(a: AccountConfig, arg: string, http: HttpDeps): Promise<GameMatch[]> {
@@ -109,9 +150,15 @@ async function findGames(a: AccountConfig, arg: string, http: HttpDeps): Promise
   return games.filter((g) => priceMatchesCurrency(g.price.basePrice, a.currency));
 }
 
-async function searchReply(a: AccountConfig, arg: string, http: HttpDeps): Promise<Reply> {
+async function searchReply(
+  d: CommandDeps,
+  cfg: Config,
+  a: AccountConfig,
+  arg: string,
+  http: HttpDeps,
+): Promise<Reply> {
   if (!arg) return { text: "Add a game name, for example `/wishlist add God of War Ragnarok`." };
-  const games = await findGames(a, arg, http);
+  const [games, fx] = await Promise.all([findGames(a, arg, http), homeRate(d, cfg, a, http)]);
   if (games.length === 0) {
     return {
       text: `No game with a price found for “${esc(arg)}” in the ${a.region} store. Try the full name or a Store link.`,
@@ -123,10 +170,11 @@ async function searchReply(a: AccountConfig, arg: string, http: HttpDeps): Promi
       section(`🔎 *Results for “${esc(arg)}”* · ${regionTag(a)}`),
       ...games.map((g) =>
         section(
-          gameLine(a, g),
+          gameLine(a, g, fx),
           button("Add", "wishlist_add", `${a.key}|${g.conceptId}`, "primary"),
         ),
       ),
+      ...rateNote(fx),
     ],
   };
 }
@@ -169,8 +217,17 @@ async function listReply(
   return { text: note ?? title, blocks };
 }
 
-async function addReply(d: CommandDeps, a: AccountConfig, conceptId: string, http: HttpDeps) {
-  const game = await lookupConcept(conceptId, a.locale, http);
+async function addReply(
+  d: CommandDeps,
+  cfg: Config,
+  a: AccountConfig,
+  conceptId: string,
+  http: HttpDeps,
+): Promise<Reply> {
+  const [game, fx] = await Promise.all([
+    lookupConcept(conceptId, a.locale, http),
+    homeRate(d, cfg, a, http),
+  ]);
   if (!game || !priceMatchesCurrency(game.price.basePrice, a.currency)) {
     return { text: "That game has no price in this store right now, so it was not added." };
   }
@@ -185,7 +242,10 @@ async function addReply(d: CommandDeps, a: AccountConfig, conceptId: string, htt
   const next = game.price.onSale
     ? "It is on sale now, so the first alert arrives within 6 hours."
     : "You will get an alert in this account's channel when the price drops (checked every 6 hours).";
-  return { text, blocks: [section(text), section(gameLine(a, game)), section(next)] };
+  return {
+    text,
+    blocks: [section(text), section(gameLine(a, game, fx)), section(next), ...rateNote(fx)],
+  };
 }
 
 async function removeReply(d: CommandDeps, a: AccountConfig, conceptId: string) {
@@ -269,7 +329,7 @@ export async function handleSlackRequest(request: Request, d: CommandDeps): Prom
       const { response_url } = parsed.data;
       if (action?.action_id === "wishlist_add") {
         respondLater(d, response_url, { replace_original: true }, () =>
-          addReply(d, account, conceptId, http),
+          addReply(d, cfg, account, conceptId, http),
         );
       } else if (action?.action_id === "wishlist_remove") {
         respondLater(d, response_url, { replace_original: true }, () =>
@@ -292,7 +352,7 @@ export async function handleSlackRequest(request: Request, d: CommandDeps): Prom
   const url = ResponseUrl.safeParse(form.get("response_url"));
   if (!url.success) return new Response("Bad request", { status: 400 });
   respondLater(d, url.data, { response_type: "ephemeral" }, () =>
-    verb === "add" ? searchReply(account, arg, http) : listReply(d.db, account, arg),
+    verb === "add" ? searchReply(d, cfg, account, arg, http) : listReply(d.db, account, arg),
   );
   return ephemeral(verb === "add" ? "🔎 Searching the PlayStation Store…" : "Loading…");
 }

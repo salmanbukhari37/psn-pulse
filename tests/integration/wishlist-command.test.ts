@@ -21,6 +21,7 @@ const ENV = {
 
 let t: TestD1;
 let replies: Record<string, unknown>[];
+let fxDown: boolean;
 let storeCalls: { op: string; locale: string | null }[];
 
 beforeEach(() => {
@@ -31,6 +32,7 @@ beforeEach(() => {
   );
   replies = [];
   storeCalls = [];
+  fxDown = false;
 });
 
 /** Two editions of concept 100, one DLC, one free game (concept 200). */
@@ -42,6 +44,14 @@ const http: HttpDeps = {
     if (url.host === "hooks.slack.com") {
       replies.push(JSON.parse(bodyText(init)) as Record<string, unknown>);
       return Promise.resolve(new Response("ok"));
+    }
+    if (url.host !== "web.np.playstation.com") {
+      if (fxDown) return Promise.resolve(new Response("no", { status: 404 }));
+      const base = url.pathname.split("/").at(-1) ?? "";
+      const rate = base === "USD" ? 276.84 : 3.009;
+      return Promise.resolve(
+        Response.json({ result: "success", base_code: base, rates: { PKR: rate } }),
+      );
     }
     const op = url.searchParams.get("operationName") ?? "";
     const vars = JSON.parse(url.searchParams.get("variables") ?? "{}") as Record<string, string>;
@@ -187,6 +197,20 @@ describe("/wishlist command (mocked Store and Slack)", () => {
     expect(rows()).toEqual([{ ...row, name: "God & War", active: 0 }]);
     await click("wishlist_add", "us|100");
     expect(rows()).toEqual([{ ...row, name: "God & War", active: 1 }]);
+  });
+
+  it("shows the approximate PKR price, and still answers when the rate is unavailable", async () => {
+    await command("add god of war");
+    expect(JSON.stringify(replies.at(-1))).toContain("PKR 8,136"); // 29.39 × 276.84
+    await command("add god of war", "psn-india");
+    expect(JSON.stringify(replies.at(-1))).toContain("PKR 7,519"); // 2,499 × 3.009
+    await click("wishlist_add", "us|100");
+    expect(JSON.stringify(replies.at(-1))).toContain("PKR 8,136");
+    fxDown = true;
+    await command("add god of war");
+    const body = JSON.stringify(replies.at(-1));
+    expect(body).toContain("$29.39");
+    expect(body).not.toContain("PKR");
   });
 
   it("accepts a Store link, reports no match, and ignores malformed clicks", async () => {
