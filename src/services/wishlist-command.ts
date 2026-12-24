@@ -21,6 +21,7 @@ import {
   type FxQuote,
 } from "../integrations/fx/rates";
 import { SlackWebhook, type SlackBlock, type SlackMessage } from "../integrations/slack/webhook";
+import { fetchConceptPrice, type ConceptPrice } from "../integrations/store/concept-price";
 import { priceMatchesCurrency } from "../integrations/store/deals";
 import { storeConceptUrl } from "../integrations/store/pricing";
 import {
@@ -37,6 +38,8 @@ import type { Logger } from "../utils/logger";
 const MAX_BODY = 64 * 1024;
 /** Slack allows 50 blocks per message. */
 const MAX_LISTED = 40;
+/** One Store request each (two with a retry); Workers Free allows 50 per invocation. */
+const MAX_PRICED = 20;
 
 export interface CommandDeps {
   db: D1Database;
@@ -179,16 +182,51 @@ async function searchReply(
   };
 }
 
+/** Live prices by concept id. A game whose price cannot be read is simply left out. */
+async function livePrices(
+  d: CommandDeps,
+  a: AccountConfig,
+  conceptIds: string[],
+  http: HttpDeps,
+): Promise<Map<string, ConceptPrice>> {
+  const prices = new Map<string, ConceptPrice>();
+  await Promise.all(
+    conceptIds.map(async (id) => {
+      try {
+        const price = await fetchConceptPrice(id, a.locale, http);
+        if (price && priceMatchesCurrency(price.basePrice, a.currency)) prices.set(id, price);
+      } catch (err) {
+        d.log.warn("wishlist_command.price_failed", { concept: id, error: err });
+      }
+    }),
+  );
+  return prices;
+}
+
 async function listReply(
-  db: D1Database,
+  d: CommandDeps,
+  cfg: Config,
   a: AccountConfig,
   filter: string,
+  http: HttpDeps,
   note?: string,
 ): Promise<Reply> {
   const needle = filter.toLowerCase();
-  const items = (await listWatched(db, a.key)).filter((i) =>
+  const items = (await listWatched(d.db, a.key)).filter((i) =>
     (i.name ?? "").toLowerCase().includes(needle),
   );
+  const priced = items.slice(0, MAX_PRICED).map((i) => i.conceptId);
+  const [prices, fx] =
+    priced.length > 0
+      ? await Promise.all([livePrices(d, a, priced, http), homeRate(d, cfg, a, http)])
+      : [new Map<string, ConceptPrice>(), null];
+  const line = (i: { conceptId: string; name: string | null }) => {
+    const name = i.name ?? i.conceptId;
+    const price = prices.get(i.conceptId);
+    return price
+      ? gameLine(a, { conceptId: i.conceptId, name, price }, fx)
+      : `*<${storeConceptUrl(a, i.conceptId)}|${esc(name)}>*`;
+  };
   const title =
     items.length > 0
       ? `⭐ *Wishlist* · ${regionTag(a)} · ${String(items.length)} game(s)`
@@ -200,12 +238,7 @@ async function listReply(
     section(title),
     ...items
       .slice(0, MAX_LISTED)
-      .map((i) =>
-        section(
-          `<${storeConceptUrl(a, i.conceptId)}|${esc(i.name ?? i.conceptId)}>`,
-          button("Remove", "wishlist_remove", `${a.key}|${i.conceptId}`),
-        ),
-      ),
+      .map((i) => section(line(i), button("Remove", "wishlist_remove", `${a.key}|${i.conceptId}`))),
     ...(items.length > MAX_LISTED
       ? [
           section(
@@ -213,6 +246,7 @@ async function listReply(
           ),
         ]
       : []),
+    ...(prices.size > 0 ? rateNote(fx) : []),
   ];
   return { text: note ?? title, blocks };
 }
@@ -248,9 +282,15 @@ async function addReply(
   };
 }
 
-async function removeReply(d: CommandDeps, a: AccountConfig, conceptId: string) {
+async function removeReply(
+  d: CommandDeps,
+  cfg: Config,
+  a: AccountConfig,
+  conceptId: string,
+  http: HttpDeps,
+): Promise<Reply> {
   await deactivateWatchStatement(d.db, a.key, conceptId).run();
-  return listReply(d.db, a, "", "🗑️ Removed from the wishlist.");
+  return listReply(d, cfg, a, "", http, "🗑️ Removed from the wishlist.");
 }
 
 /** Run `work` after the acknowledgement and post its result (or a plain failure note). */
@@ -333,7 +373,7 @@ export async function handleSlackRequest(request: Request, d: CommandDeps): Prom
         );
       } else if (action?.action_id === "wishlist_remove") {
         respondLater(d, response_url, { replace_original: true }, () =>
-          removeReply(d, account, conceptId),
+          removeReply(d, cfg, account, conceptId, http),
         );
       }
     }
@@ -352,7 +392,9 @@ export async function handleSlackRequest(request: Request, d: CommandDeps): Prom
   const url = ResponseUrl.safeParse(form.get("response_url"));
   if (!url.success) return new Response("Bad request", { status: 400 });
   respondLater(d, url.data, { response_type: "ephemeral" }, () =>
-    verb === "add" ? searchReply(d, cfg, account, arg, http) : listReply(d.db, account, arg),
+    verb === "add"
+      ? searchReply(d, cfg, account, arg, http)
+      : listReply(d, cfg, account, arg, http),
   );
   return ephemeral(verb === "add" ? "🔎 Searching the PlayStation Store…" : "Loading…");
 }

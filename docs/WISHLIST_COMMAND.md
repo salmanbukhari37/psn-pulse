@@ -28,5 +28,6 @@ Private channel: Slack hides its name, so the command replies with the channel i
 
 - Until `SLACK_SIGNING_SECRET` is set, both routes answer 404. Unsigned or old requests get 401.
 - Anyone in the Slack workspace who can use the command in those channels can change the list.
+- Prices are live, with an approximate PKR amount. `list` prices the first 20 games (free-plan request limit).
 - Alerts follow the game's default edition, whose price is the one shown. Free and unpriced games cannot be added.
 - The search is an unofficial Store query (EXPERIMENTAL). If Sony changes it, a Store link may still work.

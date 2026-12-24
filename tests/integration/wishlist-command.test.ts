@@ -22,6 +22,7 @@ const ENV = {
 let t: TestD1;
 let replies: Record<string, unknown>[];
 let fxDown: boolean;
+let storeDown: boolean;
 let storeCalls: { op: string; locale: string | null }[];
 
 beforeEach(() => {
@@ -33,6 +34,7 @@ beforeEach(() => {
   replies = [];
   storeCalls = [];
   fxDown = false;
+  storeDown = false;
 });
 
 /** Two editions of concept 100, one DLC, one free game (concept 200). */
@@ -53,6 +55,7 @@ const http: HttpDeps = {
         Response.json({ result: "success", base_code: base, rates: { PKR: rate } }),
       );
     }
+    if (storeDown) return Promise.resolve(new Response("no", { status: 404 }));
     const op = url.searchParams.get("operationName") ?? "";
     const vars = JSON.parse(url.searchParams.get("variables") ?? "{}") as Record<string, string>;
     const locale = new Headers(init?.headers).get("x-psn-store-locale-override");
@@ -211,6 +214,30 @@ describe("/wishlist command (mocked Store and Slack)", () => {
     const body = JSON.stringify(replies.at(-1));
     expect(body).toContain("$29.39");
     expect(body).not.toContain("PKR");
+  });
+
+  it("lists games with live prices, keeps the list when the Store fails, and caps requests", async () => {
+    await click("wishlist_add", "in|100");
+    await command("list", "psn-india");
+    const body = JSON.stringify(replies.at(-1));
+    expect(body).toContain("Rs 2,499");
+    expect(body).toContain("PKR 7,519");
+    storeDown = true;
+    await command("list", "psn-india");
+    const down = JSON.stringify(replies.at(-1));
+    expect(down).toContain("God &amp; War");
+    expect(down).not.toContain("Rs 2,499");
+    storeDown = false;
+    for (let i = 0; i < 45; i++) {
+      t.sqlite.exec(
+        `INSERT INTO wishlist_items (account_key, product_id, concept_id, name, source, active, added_at)
+         VALUES ('us', 'P${String(i)}', '${String(1000 + i)}', 'Game ${String(i)}', 'manual', 1, 0)`,
+      );
+    }
+    storeCalls = [];
+    await command("list");
+    expect(storeCalls).toHaveLength(20);
+    expect((replies.at(-1)?.blocks as unknown[]).length).toBeLessThanOrEqual(50);
   });
 
   it("accepts a Store link, reports no match, and ignores malformed clicks", async () => {
