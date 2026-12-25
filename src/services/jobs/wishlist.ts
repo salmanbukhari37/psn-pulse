@@ -26,8 +26,12 @@ import type { JobDefinition, JobOutcome } from "./context";
 const WISHLIST_INTERVAL_SEC = 6 * 3600;
 /** Store requests per run; a longer list continues 10 minutes later. */
 export const WATCH_ITEMS_PER_RUN = 8;
-/** Alerts per run that get a picture and the current name (one more request each). */
-const MAX_DETAILS = 3;
+/**
+ * Alerts per run; each costs one more request for its picture and current name.
+ * Games after that stay unchecked and are read 10 minutes later, so every alert
+ * gets a picture without passing the free-tier request limit.
+ */
+const MAX_DROPS_PER_RUN = 3;
 
 interface Drop {
   name: string;
@@ -68,7 +72,12 @@ export const wishlistJob: JobDefinition = {
     const statements: D1PreparedStatement[] = [];
     const drops: Drop[] = [];
     let requests = 0;
+    let deferred = due > items.length;
     for (const item of items) {
+      if (drops.length >= MAX_DROPS_PER_RUN) {
+        deferred = true;
+        break;
+      }
       let price;
       try {
         price = await fetchConceptPrice(item.conceptId, account.locale, ctx.http);
@@ -137,7 +146,7 @@ export const wishlistJob: JobDefinition = {
     }
 
     // Nice to have: without it the alert uses the stored name and no picture.
-    for (const d of drops.slice(0, MAX_DETAILS)) {
+    for (const d of drops) {
       try {
         requests++;
         const p = await fetchProductConcept(d.pricedProductId, account.locale, ctx.http);
@@ -180,7 +189,7 @@ export const wishlistJob: JobDefinition = {
         }),
       );
     }
-    if (due > items.length) nextRunAt = now + 10 * 60_000;
+    if (deferred) nextRunAt = now + 10 * 60_000;
     if (statements.length > 0) await db.batch(statements);
     return { nextRunAt, events: drops.length, requests };
   },
