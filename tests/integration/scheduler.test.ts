@@ -976,6 +976,29 @@ describe("messages, friend requests, trophies, PS Plus, wishlist, game updates (
     expect(net.slack().filter((p) => p.body.includes("Price Drop"))).toHaveLength(0);
   });
 
+  it("gives every alert a picture when many games drop at once, over several runs", async () => {
+    await warm();
+    for (const n of [1, 2, 3, 4, 5]) {
+      t.sqlite.exec(
+        `INSERT INTO wishlist_items (account_key, product_id, concept_id, name, source, active, added_at) VALUES ('us', 'P${String(n)}', '${String(n)}', 'Game ${String(n)}', 'manual', 1, 0)`,
+      );
+    }
+    const prices = {
+      "en-US": { base: "$69.99", baseValue: 6999, sale: "$34.99", saleValue: 3499 },
+    };
+    const alerts: string[] = [];
+    for (const minutes of [0, 11, 22]) {
+      const net = fakeNet({ prices });
+      await run(net, T_WARM + 7 * 3_600_000 + minutes * 60_000);
+      alerts.push(...toUs(net).filter((b) => b.includes("Price Drop")));
+    }
+    expect(alerts).toHaveLength(5);
+    for (const n of [1, 2, 3, 4, 5]) {
+      expect(alerts.filter((b) => b.includes(`/concept/${String(n)}|`))).toHaveLength(1);
+    }
+    for (const b of alerts) expect(b).toContain("vulcan/wide.jpg?w=960");
+  });
+
   it("announces only game-update posts newer than when the feed was added", async () => {
     const FEED = "https://example-dev.com/patch-notes/feed/";
     const added = T_WARM - 3_600_000;
